@@ -32,3 +32,6 @@ include(":theme")
 include(":settings-ui")
 include(":sinks")
 include(":kdeconnect")
+
+// Plain Kotlin, no Android.
+include(":calendar-core")

@@ -11,6 +11,7 @@ included build, so an F-Droid or CI checkout has the source without a registry.
 | `settings-ui` | Settings rows, groups, screen frame, breadcrumbs, depth, search highlight, reorderable list |
 | `sinks` | Backup destinations, `BackupCrypto`, `BackupLocation`, `BackupPipeline` |
 | `kdeconnect` | KDE Connect engine |
+| `calendar-core` | Plain Kotlin. Dates, the RRULE model, codec and expander, alternate calendars, moon and sun. The `core.tools` files are lifted from WM Keyboard at 2903d892f (EventWeatherRules waits for a weather module) with their packages kept; the `wmsuite.calendar` ones use java.time, so they need API 26 or desugaring |
 
 ## Using it
 
