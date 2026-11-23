@@ -224,7 +224,9 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
             val a = m.groupValues[1].toInt(); val b = m.groupValues[2].toInt()
             val y = m.groupValues[3].takeIf { it.isNotEmpty() }?.toInt()?.let { if (it < 100) 2000 + it else it }
             val (d, mo) = if (o.dayFirst) a to b else b to a
-            return ofDate(y, mo, d)?.let { D(it, 1) }
+            // 3/4 is 3 April to most of the world and 4 March to the US: offer the other one.
+            val other = if (a != b && a <= 12 && b <= 12) ofDate(y, d, mo) else null
+            return ofDate(y, mo, d)?.let { D(it, 1, alt = other?.takeIf { x -> x != it }) }
         }
         // "next Monday", "this Friday", "Monday next"
         val nx = phrase(i, p.next)

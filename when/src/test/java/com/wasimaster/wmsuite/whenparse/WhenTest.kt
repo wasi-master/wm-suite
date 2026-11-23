@@ -68,4 +68,12 @@ class WhenTest {
         // April 12th has passed this year, so it is next year's.
         assertEquals(java.time.LocalDate.of(2027, 4, 12), When.parse("Haircut 4/12", now, "en", Options(dayFirst = false)).date)
     }
+
+    @Test fun numericDatesOfferTheOtherOrder() {
+        val r = When.parse("Dentist 3/4", now, "en", Options(dayFirst = true))
+        assertEquals(java.time.LocalDate.of(2027, 4, 3), r.date)
+        assertEquals(listOf(java.time.LocalDate.of(2027, 3, 4)), r.alternatives)
+        assertTrue(When.parse("Dentist 25/4", now, "en").alternatives.isEmpty())
+        assertTrue(When.parse("Dentist 4/4", now, "en").alternatives.isEmpty())
+    }
 }
