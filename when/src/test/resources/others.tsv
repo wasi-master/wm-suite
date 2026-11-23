@@ -1,0 +1,21 @@
+# lang	text	title	date	time	end	duration	repeat
+de	Zahnarzt morgen um 15 Uhr	Zahnarzt	2026-11-24	15:00
+de	Mittagessen mit Anna am Freitag um 12:30	Mittagessen mit Anna	2026-11-27	12:30
+de	Yoga jeden Montag um 18 Uhr	Yoga	2026-11-23	18:00	-	-	FREQ=WEEKLY;BYDAY=MO
+de	Besprechung übermorgen von 10 bis 11	Besprechung	2026-11-25	10:00	11:00
+de	Urlaub in 3 Tagen	Urlaub	2026-11-26
+de	Geburtstag am 5. Dezember	Geburtstag	2026-12-05
+de	Training nächsten Dienstag um 19:00 für 2 Stunden	Training	2026-12-01	19:00	-	120
+es	Dentista mañana a las 5pm	Dentista	2026-11-24	17:00
+es	Cena el viernes a las 21:00	Cena	2026-11-27	21:00
+es	Gimnasio cada lunes a las 7:00	Gimnasio	2026-11-23	07:00	-	-	FREQ=WEEKLY;BYDAY=MO
+es	Viaje el 5 de diciembre	Viaje	2026-12-05
+es	Reunión pasado mañana de 10 a 11	Reunión	2026-11-25	10:00	11:00
+es	Llamar en 2 semanas	Llamar	2026-12-07
+fr	Dentiste demain à 15h	Dentiste	2026-11-24	15:00
+fr	Déjeuner vendredi à 12h30	Déjeuner	2026-11-27	12:30
+fr	Piscine chaque mercredi à 18h	Piscine	2026-11-25	18:00	-	-	FREQ=WEEKLY;BYDAY=WE
+fr	Réunion après-demain de 10h à 11h	Réunion	2026-11-25	10:00	11:00
+fr	Anniversaire le 5 décembre	Anniversaire	2026-12-05
+fr	Vacances dans 3 jours	Vacances	2026-11-26
+fr	Cours lundi prochain à 9h pendant 2 heures	Cours	2026-11-30	09:00	-	120

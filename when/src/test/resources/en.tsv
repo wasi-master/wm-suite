@@ -1,0 +1,67 @@
+# text	title	date	time	end	duration	repeat	reminders	location	allday
+# Today is Monday 2026-11-23, 10:00. Empty cells are not checked; "-" means none.
+Lunch with Sam tomorrow at 1	Lunch with Sam	2026-11-24	13:00	-	-	-	-	-	-
+Dentist on Friday at 3:30pm	Dentist	2026-11-27	15:30	-	-	-	-	-	-
+dentist friday 3.30pm	dentist	2026-11-27	15:30
+Call mom at 9	Call mom	2026-11-24	09:00
+Call mom at 11am	Call mom	2026-11-23	11:00
+Standup every weekday at 9:15	Standup	2026-11-23	09:15	-	-	FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR
+Gym every Monday and Thursday at 7am	Gym	2026-11-23	07:00	-	-	FREQ=WEEKLY;BYDAY=MO,TH
+Team sync next Monday 10-11am	Team sync	2026-11-30	10:00	11:00
+Review 5-6pm	Review		17:00	18:00
+Meeting from 2 to 4	Meeting		14:00	16:00
+Workshop from 9am to 5pm on Dec 5	Workshop	2026-12-05	09:00	17:00
+Dinner tonight	Dinner	2026-11-23	20:00
+Dinner tonight at 8	Dinner	2026-11-23	20:00
+Run tomorrow morning	Run	2026-11-24	09:00
+Yoga tomorrow evening at 6	Yoga	2026-11-24	18:00
+Pay rent on the 1st	Pay rent	2026-12-01	-	-	-	-	-	-	true
+Pay rent every month	Pay rent		-	-	-	FREQ=MONTHLY
+Mom's birthday December 12	Mom's birthday	2026-12-12	-	-	-	-	-	-	true
+Mom's birthday 12 December every year	Mom's birthday	2026-12-12	-	-	-	FREQ=YEARLY
+Trip to Rome from Dec 5 to Dec 8	Trip to Rome	2026-12-05	-	2026-12-08	-	-	-	-	true
+Flight 2026-12-20 at 06:45	Flight	2026-12-20	06:45
+Haircut 4/12 at 10am	Haircut	2026-12-04	10:00
+Coffee with Ana at Blue Bottle tomorrow at 10	Coffee with Ana	2026-11-24	10:00	-	-	-	-	Blue Bottle
+Lunch @ Nando's on Wednesday at noon	Lunch	2026-11-25	12:00	-	-	-	-	Nando's
+Board meeting in Conference Room B at 3pm	Board meeting		15:00	-	-	-	-	Conference Room B
+Call with Raj for 30 min at 4pm	Call with Raj		16:00	-	30
+Call with Raj at 4pm for an hour	Call with Raj		16:00	-	60
+Deep work tomorrow 9am for 2 hours	Deep work	2026-11-24	09:00	-	120
+Deep work tomorrow 9am 2h	Deep work	2026-11-24	09:00	-	120
+Interview Thursday 2pm remind me 30 minutes before	Interview	2026-11-26	14:00	-	-	-	30
+Interview Thursday 2pm with a 1 hour reminder	Interview with a	2026-11-26	14:00	-	-	-	60
+Take out bins every other Tuesday	Take out bins	2026-11-24	-	-	-	FREQ=WEEKLY;INTERVAL=2;BYDAY=TU
+Water plants every 3 days	Water plants	-	-	-	-	FREQ=DAILY;INTERVAL=3
+Piano lessons on Saturdays at 11	Piano lessons	2026-11-28	11:00	-	-	FREQ=WEEKLY;BYDAY=SA
+Daily standup at 9:30	standup		09:30	-	-	FREQ=DAILY
+Weekly review on Fridays at 4pm	review	2026-11-27	16:00	-	-	FREQ=WEEKLY;BYDAY=FR
+Physio every Wednesday until Dec 30	Physio	2026-11-25	-	-	-	FREQ=WEEKLY;UNTIL=20261230;BYDAY=WE
+Course every Tuesday for 6 weeks	Course	2026-11-24	-	-	-	FREQ=WEEKLY;COUNT=6;BYDAY=TU
+Check oven in 20 minutes	Check oven	2026-11-23	10:20
+Leave in an hour	Leave	2026-11-23	11:00
+Submit report in 3 days	Submit report	2026-11-26
+Holiday in 2 weeks	Holiday	2026-12-07
+Conference all day on Dec 3	Conference	2026-12-03	-	-	-	-	-	-	true
+Offsite next week	Offsite	2026-11-30
+Party this weekend	Party	2026-11-28
+Party this Saturday at 8pm	Party	2026-11-28	20:00
+Dinner Sat 7:30pm	Dinner	2026-11-28	19:30
+Breakfast at 7:30	Breakfast		07:30
+Meet Lee at 12	Meet Lee		12:00
+Movie at midnight	Movie		00:00
+Lunch at noon tomorrow	Lunch	2026-11-24	12:00
+Doctor Tue 9	Doctor	2026-11-24
+Buy 3 apples	Buy 3 apples	-	-
+Read chapter 5	Read chapter 5	-	-
+Book a table for 4 people at Rossi's	Book a table for 4 people	-	-	-	-	-	-	Rossi's
+Pick up kids at 3:15 on weekdays	Pick up kids on weekdays		15:15
+Gym tmrw 6pm	Gym	2026-11-24	18:00
+Exam on December 5th at 9am	Exam	2026-12-05	09:00
+Exam 5th of December 9am	Exam	2026-12-05	09:00
+Release January 15 2027	Release	2027-01-15
+Recital next Friday at 6pm	Recital	2026-12-04	18:00
+Recital this Friday at 6pm	Recital	2026-11-27	18:00
+Sprint planning every 2 weeks on Monday	Sprint planning	2026-11-23	-	-	-	FREQ=WEEKLY;INTERVAL=2;BYDAY=MO
+Coffee 10:30-11	Coffee		10:30	11:00
+Run 7-8	Run 7-8	-	-

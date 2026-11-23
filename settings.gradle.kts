@@ -35,3 +35,4 @@ include(":kdeconnect")
 
 // Plain Kotlin, no Android.
 include(":calendar-core")
+include(":when")
