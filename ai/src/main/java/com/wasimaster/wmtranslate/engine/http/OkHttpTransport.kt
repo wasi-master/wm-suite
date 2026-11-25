@@ -87,7 +87,8 @@ class OkHttpTransport(
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        val snippet = response.body.string().take(500)
+                        // Only the start: an error page can be megabytes, and only 500 characters are kept.
+                        val snippet = response.peekBody(4096).string().take(500)
                         throw HttpException(response.code, snippet, retryAfter(response))
                     }
                     val source = response.body.source()
@@ -121,13 +122,12 @@ class OkHttpTransport(
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private const val DEFAULT_TIMEOUT = 20_000L
 
-        fun retryAfter(response: Response): Long? =
-            response.header("Retry-After")?.toLongOrNull()?.times(1000)
+        fun retryAfter(response: Response): Long? = Http.retryAfterMs(response.header("Retry-After"))
     }
 }
 
 /** Throws [HttpException] for anything outside 2xx, with the service's message. */
 fun HttpResponse.orThrow(): HttpResponse {
     if (ok) return this
-    throw HttpException(status, body.take(500), header("Retry-After")?.toLongOrNull()?.times(1000))
+    throw HttpException(status, body.take(500), Http.retryAfterMs(header("Retry-After")))
 }

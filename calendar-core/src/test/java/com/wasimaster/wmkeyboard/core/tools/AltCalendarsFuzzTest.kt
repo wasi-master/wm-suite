@@ -179,4 +179,28 @@ class AltCalendarsFuzzTest {
             prev = cur
         }
     }
+
+    /** Found by fuzzing: before about 593 CE the tabular steps went negative and indexed month 316 of 12. */
+    @Test fun hijriBeforeTheEpochCountsBack() {
+        checkSuccession("early hijri", LocalDate.of(1, 1, 1), LocalDate.of(700, 12, 31), 29..30) { CalendarSystems.toHijri(it.year, it.monthValue, it.dayOfMonth) }
+        for (d in days(LocalDate.of(1, 1, 1), LocalDate.of(700, 12, 31))) {
+            val h = CalendarSystems.toHijri(d.year, d.monthValue, d.dayOfMonth)
+            assertEquals("$d -> $h", jdn(d), tabularHijriToJdn(h.year, h.month, h.day))
+            AltCalendars.fullDate(AltCalendar.HIJRI, d.year, d.monthValue, d.dayOfMonth)
+        }
+        assertEquals(date(1, 1, 1), CalendarSystems.toHijri(622, 7, 19))
+        assertEquals(date(0, 12, 29), CalendarSystems.toHijri(622, 7, 18))
+    }
+
+    /** Found by fuzzing: names cut at the first space made "Rabi' al-Awwal–Rabi' al-Thani" read as one month, "Rabi'". */
+    @Test fun hijriHeaderNamesBothMonthsOfAPair() {
+        assertEquals("Rabi' I–Rabi' II 1447", AltCalendars.monthSpan(AltCalendar.HIJRI, 2025, 9))
+        assertEquals("Jumada I–Jumada II 1447", AltCalendars.monthSpan(AltCalendar.HIJRI, 2025, 11))
+        assertEquals("Dhu al-Qi'dah–Dhu al-Hijjah 1447", AltCalendars.monthSpan(AltCalendar.HIJRI, 2026, 5))
+        for (y in 2000..2100) for (m in 1..12) {
+            val a = CalendarSystems.toHijri(y, m, 1)
+            val b = CalendarSystems.toHijri(y, m, CalendarSystems.gregorianMonthLength(y, m))
+            assertEquals("$y-$m", a.month == b.month, !AltCalendars.monthSpan(AltCalendar.HIJRI, y, m).contains('–'))
+        }
+    }
 }

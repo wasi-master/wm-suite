@@ -353,4 +353,34 @@ class RecurrenceExpanderFuzzTest {
             }
         }
     }
+
+    /** A DTSTART with a fraction of a second kept it on the first occurrence only, which then matched no EXDATE. */
+    @Test fun subSecondStartsAreWholeSeconds() {
+        val start = LocalDateTime.of(2026, 1, 5, 9, 0, 0, 123_456_789)
+        val whole = start.withNano(0)
+        val daily = RecurrenceRule(Freq.DAILY, count = 3)
+        assertEquals(listOf(whole, whole.plusDays(1), whole.plusDays(2)), RecurrenceExpander.expand(daily, start).toList())
+        // The first occurrence can be excluded and overridden like the rest.
+        assertEquals(listOf(whole.plusDays(1), whole.plusDays(2)), RecurrenceSet(start, rules = listOf(daily), exdates = setOf(whole)).occurrences().toList())
+        assertEquals(listOf(whole, whole.plusDays(2)), RecurrenceSet(whole, rules = listOf(daily), exdates = setOf(whole.plusDays(1).withNano(5))).occurrences().toList())
+        // An RDATE equal but for its nanos is the same occurrence, not a second one.
+        assertEquals(3, RecurrenceSet(start, rules = listOf(daily), rdates = listOf(whole.plusDays(1).withNano(7))).occurrences().count())
+        val secondly = RecurrenceRule(Freq.SECONDLY, interval = 30, count = 3)
+        assertEquals(listOf(whole, whole.plusSeconds(30), whole.plusSeconds(60)), RecurrenceExpander.expand(secondly, start).toList())
+    }
+
+    /** Found by the ICS pass: an EXRULE's expansion began with DTSTART like any rule's, so DTSTART was always excluded. */
+    @Test fun anExruleExcludesTheStartOnlyWhenItMatchesIt() {
+        val monday = LocalDateTime.of(2026, 1, 5, 9, 0)
+        val daily = RecurrenceRule(Freq.DAILY, count = 4)
+        val tuesdays = RecurrenceRule(Freq.WEEKLY, byDay = listOf(WeekdayNum(0, DayOfWeek.TUESDAY)))
+        assertEquals(listOf(monday, monday.plusDays(2), monday.plusDays(3)), RecurrenceSet(monday, rules = listOf(daily), exrules = listOf(tuesdays)).occurrences().toList())
+        val mondays = RecurrenceRule(Freq.WEEKLY, byDay = listOf(WeekdayNum(0, DayOfWeek.MONDAY)))
+        assertEquals(listOf(monday.plusDays(1), monday.plusDays(2), monday.plusDays(3)), RecurrenceSet(monday, rules = listOf(daily), exrules = listOf(mondays)).occurrences().toList())
+        // COUNT on an EXRULE counts its own matches, not a DTSTART it does not name.
+        val oneTuesday = RecurrenceRule(Freq.WEEKLY, count = 1, byDay = listOf(WeekdayNum(0, DayOfWeek.TUESDAY)))
+        assertEquals(listOf(monday, monday.plusDays(2), monday.plusDays(3)), RecurrenceSet(monday, rules = listOf(daily), exrules = listOf(oneTuesday)).occurrences().toList())
+        // The plain expansion still always starts at DTSTART.
+        assertEquals(monday, RecurrenceExpander.expand(tuesdays, monday).first())
+    }
 }

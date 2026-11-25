@@ -99,7 +99,12 @@ object CalendarSystems {
      * moon sightings.
      */
     fun toHijri(year: Int, month: Int, day: Int, adjustDays: Int = 0): SimpleDate {
-        val jdn = gregorianToJdn(year, month, day) + adjustDays
+        var jdn = gregorianToJdn(year, month, day) + adjustDays
+        // The integer steps below only hold from the epoch on; earlier dates indexed past the
+        // month names. The calendar repeats every 30 years (10,631 days), so step forward whole
+        // cycles and take them back off the year.
+        val cycles = if (jdn < 1948440) (1948440 - jdn) / 10631 + 1 else 0L
+        jdn += cycles * 10631
         var l = jdn - 1948440 + 10632
         val n = (l - 1) / 10631
         l = l - 10631 * n + 354
@@ -109,7 +114,7 @@ object CalendarSystems {
             (j / 16) * ((15238 * j) / 43) + 29
         val m = (24 * l) / 709
         val d = l - (709 * m) / 24
-        val y = 30 * n + j - 30
+        val y = 30 * n + j - 30 - 30 * cycles
         return SimpleDate(y.toInt(), m.toInt(), d.toInt())
     }
 }

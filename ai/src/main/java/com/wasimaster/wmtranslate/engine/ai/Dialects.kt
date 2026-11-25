@@ -25,7 +25,11 @@ data class AiConfig(
     val provider: String? = null,
     /** OpenAI's own names for things (usage totals, the output ceiling's new name). */
     val openAiHost: Boolean = false,
-)
+) {
+    /** The data class default printed the key into any log or crash report that showed a config. */
+    override fun toString(): String =
+        "AiConfig(dialect=${dialect.id}, baseUrl=$baseUrl, apiKey=${if (apiKey.isEmpty()) "" else "<redacted>"}, model=$model, provider=$provider, openAiHost=$openAiHost)"
+}
 
 /**
  * One wire format. Each is pure: it builds the request and reads one line of the answer, so

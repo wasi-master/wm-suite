@@ -96,15 +96,24 @@ object Http {
     fun safeForSecrets(url: String): Boolean {
         val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
         if (uri.scheme.equals("https", ignoreCase = true)) return true
+        // Plain http to a private address, then; never ftp or anything else.
+        if (!uri.scheme.equals("http", ignoreCase = true)) return false
         val host = uri.host ?: return false
         if (host == "localhost" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")) return true
-        val parts = host.split('.').mapNotNull { it.toIntOrNull() }
-        if (parts.size == 4) {
+        // Every label a number: with the others dropped, "10.1.2.3.example.com" passed as 10.1.2.3.
+        val labels = host.split('.')
+        val parts = labels.mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }
+        if (labels.size == 4 && parts.size == 4) {
             val (a, b) = parts[0] to parts[1]
             return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 100 && b in 64..127)
         }
-        return host.startsWith("[fd") || host.startsWith("[fe80") || host == "[::1]"
+        val v6 = host.lowercase()
+        return v6.startsWith("[fd") || v6.startsWith("[fe80") || v6 == "[::1]"
     }
+
+    /** Retry-After in seconds as millis; null for a date, a negative or a value past what millis hold. */
+    fun retryAfterMs(header: String?): Long? =
+        header?.trim()?.toLongOrNull()?.takeIf { it in 0..Long.MAX_VALUE / 1000 }?.times(1000)
 
     /** The host of [url], for the log and the policy. */
     fun host(url: String): String = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()

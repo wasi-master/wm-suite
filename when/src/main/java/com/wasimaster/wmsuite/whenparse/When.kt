@@ -75,8 +75,24 @@ object When {
 
     fun parse(text: String, now: LocalDateTime, language: String = "en", options: Options = Options()): Parsed {
         val pack = PACKS[language] ?: EN
-        val toks = TOKEN.findAll(text).map { Tok(it.value, it.range.first, it.range.last + 1) }.toList()
+        val toks = TOKEN.findAll(text).flatMap { split(it.value, it.range.first, pack) }.toList()
         return Run(text, toks, pack, now, options).go()
+    }
+
+    /**
+     * [TOKEN] keeps a hyphen inside a word, for "all-day" and "après-midi", which made "Mon-Wed"
+     * one word that was no day; with "Mon–Wed" it read as a range. Two days either side are split.
+     */
+    private fun split(value: String, start: Int, pack: Pack): List<Tok> {
+        val h = value.indexOf('-')
+        if (h > 0 && h < value.length - 1 && value.indexOf('-', h + 1) < 0) {
+            val a = fold(value.substring(0, h)).trimEnd('.')
+            val b = fold(value.substring(h + 1)).trimEnd('.')
+            if (a in pack.weekdays && b in pack.weekdays) {
+                return listOf(Tok(value.substring(0, h), start, start + h), Tok("-", start + h, start + h + 1), Tok(value.substring(h + 1), start + h + 1, start + value.length))
+            }
+        }
+        return listOf(Tok(value, start, start + value.length))
     }
 
     /** Tries every pack and keeps the reading that understood most of the text. */
@@ -435,11 +451,17 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         if (time != null) return false
         val lead = phrase(i, p.from).takeIf { it > 0 } ?: phrase(i, p.between)
         val a = time(i + lead, bare = true) ?: return false
+        // "Dec 5 - 8 pm": the 5 is the day of the month before it, not the start of "5-8pm".
+        if (lead == 0 && !a.explicit && i > 0 && p.months.containsKey(t[i - 1].k)) return false
         val mid = i + lead + a.len
         val sep = phrase(mid, p.to).takeIf { it > 0 } ?: if (lead > 0) phrase(mid, p.and) else 0
         if (sep == 0) return false
         val b = time(mid + sep, bare = true) ?: return false
         if (!a.explicit && !b.explicit && lead == 0) return false
+        val after = mid + sep + b.len
+        // "du 5 au 8 décembre", "from 5 to 8 of December": days, not hours.
+        val month = after + phrase(after, p.ofWord)
+        if (free(month) && p.months.containsKey(t[month].k)) return false
         var s = a.time; var e = b.time
         when {
             b.meridiem && !a.meridiem -> {
@@ -447,10 +469,14 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
                 val shifted = if (b.time.hour >= 12 && s.hour < 12) s.plusHours(12) else s
                 s = if (shifted.isBefore(e)) shifted else s
             }
+            // "11am-2" ends at 2 in the afternoon, not 15 hours later; "10pm-2" still runs overnight.
+            a.meridiem && !b.meridiem -> if (e.hour < 12 && !e.isAfter(s) && e.plusHours(12).isAfter(s)) e = e.plusHours(12)
             !a.meridiem && !b.meridiem -> { s = guess(a); e = if (guess(b).isAfter(s)) guess(b) else b.time.plusHours(12) }
         }
         time = s; endTime = e
-        mark(i, mid + sep + b.len - i, SpanKind.TIME)
+        mark(i, after - i, SpanKind.TIME)
+        // "from 8 to 10 in the evening", "de 9 a 11 de la mañana", where "mañana" is no tomorrow.
+        partAfter(after)
         return true
     }
 
@@ -473,10 +499,17 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
     fun partAfter(i: Int): Boolean {
         var j = i
         j += phrase(j, p.inWord)
+        // "a las 5 de la tarde", "mañana por la mañana", "à 8h du soir".
+        if (j == i && free(j) && t[j].k in setOf("de", "du", "por")) j++
         if (free(j) && t[j].k in setOf("the", "der", "la", "le")) j++
         val h = if (free(j)) p.parts[t[j].k] else null
         if (h == null) return false
-        if (h >= 13) { evening = true; time?.let { if (it.hour < 12) time = it.plusHours(12) } }
+        if (h >= 13) {
+            evening = true
+            time?.let { if (it.hour < 12) time = it.plusHours(12) }
+            val s = time
+            endTime?.let { e -> if (s != null && e.hour < 12 && e.plusHours(12).isAfter(s)) endTime = e.plusHours(12) }
+        }
         // Only a default: "tomorrow evening at 6" still says 6.
         if (time == null) partTime = LocalTime.of(h, 0)
         mark(i, j - i + 1, SpanKind.TIME)
@@ -491,10 +524,11 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         }
         if (f == 0) return false
         var j = i + f
-        val half = phrase(j, p.half) + 0
+        // "half an hour", and "eine halbe Stunde" with the article first.
+        val lead = phrase(j, p.an)
+        val half = phrase(j + lead, p.half)
         if (half > 0) {
-            // "half an hour"
-            j += half
+            j += lead + half
             j += phrase(j, p.an)
             if (free(j) && p.units[t[j].k] == Unit.HOUR) { duration = Duration.ofMinutes(30); mark(i, j - i + 1, SpanKind.DURATION); return true }
             return false
@@ -528,7 +562,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
 
     fun dateRuleAt(i: Int): Boolean {
         val on = phrase(i, p.on)
-        val d = dateAt(i + on) ?: return false
+        val d = dateAt(i + on) ?: return dayRangeAt(i, on)
         if (date != null && endDate == null && on == 0) return false
         // A new start leaves the old range behind: its end could be before the new start.
         endDate = null
@@ -537,9 +571,40 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         if (d.evening) evening = true
         mark(i, on + d.len, SpanKind.DATE)
         // "Dec 5 to Dec 8"
-        val sep = phrase(i + on + d.len, p.to)
-        if (sep > 0) dateAt(i + on + d.len + sep)?.let { e -> if (!e.date.isBefore(d.date)) { endDate = e.date; mark(i + on + d.len, sep + e.len, SpanKind.DATE) } }
-        partAfter(i + on + d.len)
+        val after = i + on + d.len
+        val sep = phrase(after, p.to)
+        if (sep > 0) {
+            val x = after + sep
+            // "Mon-Wed" on a Tuesday: the Wednesday after that Monday, not tomorrow.
+            val e = dateAt(x)?.let { e -> weekday(x)?.takeIf { e.len == 1 && e.date.isBefore(d.date) }?.let { e.copy(date = upcoming(it, d.date)) } ?: e }
+            if (e != null) {
+                if (!e.date.isBefore(d.date)) { endDate = e.date; mark(after, sep + e.len, SpanKind.DATE) }
+            } else if (p.months.containsKey(k(i + on)) || ordinal.matches(k(i + on))) {
+                // "Dec 5-8": a bare day after a day of a month ends in that month, unless it is an hour.
+                dayNum(x)?.takeIf { !free(x + 1) || t[x + 1].k !in p.am + p.pm + p.hourWord + p.units.keys }?.let { n ->
+                    runCatching { d.date.withDayOfMonth(n) }.getOrNull()?.takeIf { it.isAfter(d.date) }?.let { endDate = it; mark(after, sep + 1, SpanKind.DATE) }
+                }
+            }
+        }
+        partAfter(after)
+        return true
+    }
+
+    /** "5-8 Dec", "du 5 au 8 décembre", "vom 5. bis 8. Dezember": the first day takes the second's month. */
+    fun dayRangeAt(i: Int, on: Int): Boolean {
+        val j = i + on
+        val first = dayNum(j) ?: return false
+        if (date != null && endDate == null && on == 0) return false
+        val sep = phrase(j + 1, p.to)
+        if (sep == 0 || dayNum(j + 1 + sep) == null) return false
+        val e = dateAt(j + 1 + sep) ?: return false
+        val start = runCatching { e.date.withDayOfMonth(first) }.getOrNull()?.takeIf { it.isBefore(e.date) }
+            ?: runCatching { e.date.minusMonths(1).withDayOfMonth(first) }.getOrNull()?.takeIf { it.dayOfMonth > e.date.dayOfMonth }
+            ?: return false
+        date = start
+        endDate = e.date
+        mark(i, on + 1 + sep + e.len, SpanKind.DATE)
+        partAfter(j + 1 + sep + e.len)
         return true
     }
 
@@ -569,7 +634,13 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         // A part of the day standing alone after the date words: "tomorrow morning".
         if (time == null && partTime == null) for (i in 0 until n) if (free(i) && i > 0 && used[i - 1]) partAfter(i)
         if (time == null) time = partTime
-        if (evening) time?.let { if (it.hour in 1..11) time = it.plusHours(12) }
+        if (evening) time?.let { s ->
+            if (s.hour in 1..11) {
+                time = s.plusHours(12)
+                // "tonight from 8 to 10": the end comes along, or it was 14 hours long.
+                endTime?.let { e -> if (e.hour in 1..11 && e.plusHours(12).isAfter(s.plusHours(12))) endTime = e.plusHours(12) }
+            }
+        }
         if (date != null && time == null && evening) time = LocalTime.of(20, 0)
         for (i in 0 until n) if (free(i)) locationAt(i)
 

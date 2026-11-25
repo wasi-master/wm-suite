@@ -149,11 +149,7 @@ object AltCalendars {
             AltCalendar.HIJRI -> {
                 val a = CalendarSystems.toHijri(year, month, 1, hijriAdjustDays)
                 val b = CalendarSystems.toHijri(year, month, last, hijriAdjustDays)
-                span(
-                    CalendarSystems.hijriMonths[a.month - 1].substringBefore(' '),
-                    CalendarSystems.hijriMonths[b.month - 1].substringBefore(' '),
-                    b.year.toString(),
-                )
+                span(HIJRI_SHORT[a.month - 1], HIJRI_SHORT[b.month - 1], b.year.toString())
             }
             AltCalendar.CHINESE -> {
                 val a = chinese(year, month, 1)
@@ -321,6 +317,15 @@ object AltCalendars {
         }
         return CalendarSystems.SimpleDate(jy, 7 + k / 30, k % 30 + 1)
     }
+
+    /**
+     * Header names for Hijri months. Cutting the full names at the first space gave "Rabi'",
+     * "Jumada" and "Dhu" for both months of each pair, so a span of two read as one month.
+     */
+    private val HIJRI_SHORT = listOf(
+        "Muharram", "Safar", "Rabi' I", "Rabi' II", "Jumada I", "Jumada II",
+        "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Dhu al-Qi'dah", "Dhu al-Hijjah",
+    )
 
     private val PERSIAN_MONTHS = listOf(
         "Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar",

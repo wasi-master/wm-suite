@@ -44,15 +44,28 @@ object RecurrenceExpander {
     /**
      * Every occurrence of [rule] starting at [start], from [from] on when given. A rule
      * with no end gives an endless sequence; take what you need.
+     *
+     * RFC 5545 times have whole seconds, so a fraction of a second on [start] is dropped:
+     * otherwise DTSTART alone kept it and never equalled its RECURRENCE-ID or EXDATE.
      */
-    fun expand(rule: RecurrenceRule, start: LocalDateTime, zone: ZoneId? = null, from: LocalDateTime? = null): Sequence<LocalDateTime> {
+    fun expand(rule: RecurrenceRule, start: LocalDateTime, zone: ZoneId? = null, from: LocalDateTime? = null): Sequence<LocalDateTime> =
+        expand(rule, start, zone, from, startAlways = true)
+
+    /**
+     * With [startAlways] false, [start] is only there when the rule names it, as for an EXRULE:
+     * RFC 2445 excludes DTSTART only when the EXRULE itself matches it.
+     */
+    internal fun expand(rule: RecurrenceRule, start: LocalDateTime, zone: ZoneId?, from: LocalDateTime?, startAlways: Boolean): Sequence<LocalDateTime> {
+        val start = start.truncatedTo(ChronoUnit.SECONDS)
         val seq = sequence {
             val r = Normalized(rule, start)
             val beyond = untilTest(rule.until, zone)
             var emitted = 0
-            yield(start)
-            emitted++
-            if (rule.count != null && emitted >= rule.count) return@sequence
+            if (startAlways) {
+                yield(start)
+                emitted++
+                if (rule.count != null && emitted >= rule.count) return@sequence
+            }
             val periods = r.periods(if (rule.count == null) from else null).iterator()
             val limit = emptyLimit(rule.freq)
             var empty = 0
@@ -74,7 +87,7 @@ object RecurrenceExpander {
                 }
                 empty = 0
                 for (c in list) {
-                    if (c <= start) continue
+                    if (c < start || (c == start && startAlways)) continue
                     if (beyond(c)) return@sequence
                     yield(c)
                     emitted++
@@ -311,15 +324,21 @@ data class RecurrenceSet(
 
     /** Every occurrence in order, without duplicates and without the excluded ones, from [from] on. */
     fun occurrences(from: LocalDateTime? = null): Sequence<LocalDateTime> {
+        // Whole seconds throughout, as RecurrenceExpander gives, so equal times compare equal.
+        val start = start.truncatedTo(ChronoUnit.SECONDS)
         val sources = buildList {
             if (rules.isEmpty()) add(sequenceOf(start)) else rules.forEach { add(RecurrenceExpander.expand(it, start, zone, from)) }
-            if (rdates.isNotEmpty()) add(rdates.sorted().asSequence())
+            if (rdates.isNotEmpty()) add(rdates.map { it.truncatedTo(ChronoUnit.SECONDS) }.sorted().asSequence())
         }
         var merged = mergeSorted(sources)
         if (from != null) merged = merged.dropWhile { it < from }
-        if (exdates.isNotEmpty()) merged = merged.filter { it !in exdates }
+        if (exdates.isNotEmpty()) {
+            val excluded = exdates.mapTo(HashSet()) { it.truncatedTo(ChronoUnit.SECONDS) }
+            merged = merged.filter { it !in excluded }
+        }
         if (exrules.isNotEmpty()) {
-            val excluded = mergeSorted(exrules.map { RecurrenceExpander.expand(it, start, zone, from) }).iterator()
+            // Not the plain expansion, which always gives DTSTART and so always excluded it.
+            val excluded = mergeSorted(exrules.map { RecurrenceExpander.expand(it, start, zone, from, startAlways = false) }).iterator()
             var next: LocalDateTime? = if (excluded.hasNext()) excluded.next() else null
             merged = merged.filter { t ->
                 while (next != null && next!! < t) next = if (excluded.hasNext()) excluded.next() else null
