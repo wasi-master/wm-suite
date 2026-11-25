@@ -88,12 +88,18 @@ public class BackupPipeline(
     public fun doomed(entries: List<SinkEntry>, keep: Int, fresh: SinkEntry? = null): List<SinkEntry> =
         entries.asSequence()
             .filter { it.name.startsWith(prefix) && it.name.endsWith(extension) }
-            .filter { fresh == null || it.id != fresh.id }
+            // Only names stamped the way [fresh] is: since listings return these files, a copy the user
+            // made and named ("wmpass-before-reset.wmvault") would otherwise be rotated away with ours.
+            .filter { fresh == null || it.id != fresh.id && shape(it.name) == shape(fresh.name) }
             // The name breaks ties: a provider that reports no time gives every copy 0, and the
             // stamp in the name still sorts them.
             .sortedWith(compareByDescending<SinkEntry> { it.modifiedAtMs }.thenByDescending { it.name })
             .drop((keep - if (fresh == null) 0 else 1).coerceAtLeast(0))
             .toList()
+
+    /** The stamp between prefix and extension with each digit as 0: "2026-11-26-0930" is "0000-00-00-0000". */
+    private fun shape(name: String): String =
+        name.substring(prefix.length, name.length - extension.length).map { if (it in '0'..'9') '0' else it }.joinToString("")
 
     private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 

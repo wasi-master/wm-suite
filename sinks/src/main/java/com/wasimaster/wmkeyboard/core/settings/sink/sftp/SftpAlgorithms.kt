@@ -12,8 +12,9 @@ import com.jcraft.jsch.JSch
  *   and Ed25519 need Java 11 and 15), the name is pointed at the Bouncy Castle
  *   version instead. Without that, curve25519, the post-quantum hybrids and
  *   ed25519 keys all silently drop out on a phone.
- * - R8 cannot see a class named in a string. `app/proguard-rules.pro` keeps
- *   exactly [reflectedClasses], and a test in `:app` checks the two agree, so
+ * - R8 cannot see a class named in a string. This module's `consumer-rules.pro`
+ *   keeps exactly [reflectedClasses] (only in an app that keeps JSch's Session),
+ *   and `NewBackupLocationsTest` in `:sinks` checks the two agree, so
  *   turning on an algorithm here without keeping its class fails the build's
  *   tests rather than a user's backup in release.
  *

@@ -81,6 +81,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -463,13 +464,17 @@ private fun FoldHeader(
 ) {
     val numberFormat = stringResource(R.string.values_number)
     val hold = rememberRowHold()
+    val holdAction = rememberRowHoldAction(hold)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .settingLinkHold(hold)
-            // TalkBack says "expanded" or "collapsed", as it does for any fold.
-            .semantics { if (open) collapse { onToggle(); true } else expand { onToggle(); true } }
+            // TalkBack says "expanded" or "collapsed", as it does for any fold, and offers the hold.
+            .semantics {
+                if (open) collapse { onToggle(); true } else expand { onToggle(); true }
+                if (holdAction != null) customActions = listOf(holdAction)
+            }
             .clickable(onClick = onToggle)
             .then(GroupHeadingPadding),
     ) {
@@ -770,13 +775,16 @@ public fun SectionHeader(
     val link = linkable && settingLinkButtonShown() && currentRowLink() != null
     val hold = if (linkable) rememberRowHold() else null
     val outer = Modifier.settingLinkHold(hold).then(modifier)
+    // The hold for TalkBack, on the heading's words, the node it lands on.
+    val holdAction = rememberRowHoldAction(hold)
+    val spoken = if (holdAction == null) Modifier else Modifier.semantics { customActions = listOf(holdAction) }
     if (trailing != null) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = outer.fillMaxWidth()) {
             Text(
                 text,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
+                modifier = spoken.weight(1f),
             )
             if (info != null || action != null || link) {
                 HeadingControls {
@@ -803,6 +811,7 @@ public fun SectionHeader(
                 text,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = spoken,
             )
             RowHoldMenu(hold)
         }
@@ -813,7 +822,7 @@ public fun SectionHeader(
             text,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
+            modifier = spoken.weight(1f),
         )
         HeadingControls {
             if (info != null) InfoButton(title = text, detail = info)
@@ -1498,6 +1507,8 @@ public fun SliderSetting(
                         onValueChangeFinished = slider::onRelease,
                         valueRange = range,
                         enabled = enabled,
+                        contentDescription = title,
+                        stateDescription = readout,
                     )
                     Spacer(Modifier.width(SliderPillGap))
                 }
@@ -1530,6 +1541,8 @@ public fun SliderSetting(
                     onValueChangeFinished = slider::onRelease,
                     valueRange = range,
                     enabled = enabled,
+                    contentDescription = title,
+                    stateDescription = readout,
                 )
             }
         }

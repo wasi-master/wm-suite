@@ -83,6 +83,18 @@ class BackupPipelineTest {
         assertTrue(sink.files.isEmpty())
     }
 
+    /** Listings now return every `wmpass-….wmvault`, so a copy the user named was rotated away like a stamped one. */
+    @Test
+    fun `a copy named by hand is never rotated`() = runBlocking {
+        val sink = Memory()
+        sink.files["wmpass-before-reset.wmvault"] = byteArrayOf(9)
+        sink.times["wmpass-before-reset.wmvault"] = 1
+        sink.files["wmpass-2026-01-01 (1).wmvault"] = byteArrayOf(9)
+        sink.times["wmpass-2026-01-01 (1).wmvault"] = 1
+        for (i in 1..3) pipeline.run(sink, byteArrayOf(i.toByte()), "2026-11-2$i", keep = 1).getOrThrow()
+        assertEquals(setOf("wmpass-before-reset.wmvault", "wmpass-2026-01-01 (1).wmvault", "wmpass-2026-11-23.wmvault"), sink.files.keys)
+    }
+
     /** A provider with no modified times gave every copy 0, and rotation kept whichever it listed first. */
     @Test
     fun `copies with the same time rotate by the stamp in their names`() {

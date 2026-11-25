@@ -19,9 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,7 +92,7 @@ import androidx.navigation.NavBackStackEntry
  */
 public const val MinCrumbDepth = 2
 
-/** The strip's own height. Chrome, so it is shorter than a settings row. */
+/** The strip's own height, at the least. Chrome, so it is shorter than a settings row. */
 private val CrumbBarHeight = 48.dp
 
 /** How wide one step's name may grow before it ellipsises. A theme can be named anything. */
@@ -512,7 +511,8 @@ public fun SettingsBreadcrumbBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(CrumbBarHeight),
+                // At least: a large font makes the pills taller, and a fixed height cut them off.
+                .heightIn(min = CrumbBarHeight),
             contentAlignment = Alignment.CenterStart,
         ) {
             // The band is its own node rather than a background on the box,
@@ -520,7 +520,7 @@ public fun SettingsBreadcrumbBar(
             // every screen: given a key of its own it stays put while the screens
             // slide past under it, and crosses from one section's tint to the
             // next's instead of being wiped across by the incoming page.
-            Box(Modifier.fillMaxSize().crumbBand().background(tint))
+            Box(Modifier.matchParentSize().crumbBand().background(tint))
             Row(
                 modifier = Modifier
                     .horizontalScroll(scroll, reverseScrolling = true)

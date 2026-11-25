@@ -40,7 +40,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,7 +52,10 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DragHandle
 import kotlin.math.roundToInt
 
-/** Row height inside [ReorderableColumn] — fixed, so drags map to index shifts. */
+/**
+ * Row height inside [ReorderableColumn] — the same for every row, so drags map to index
+ * shifts, and grown with the font size so a larger one is not clipped.
+ */
 private val ReorderRowHeight = 52.dp
 
 /** How far a row settles into its slot after a swap or a drop — a short spring. */
@@ -123,7 +129,9 @@ public fun <T> ReorderableColumn(
     LaunchedEffect(items) {
         if (dragIndex < 0) working = items
     }
-    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
+    // Every row the same height still, only taller under a larger font.
+    val shownHeight = rowHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val rowPx = with(LocalDensity.current) { shownHeight.toPx() }
     // The drag gesture is keyed once per row and outlives every recomposition,
     // so it reads the caller's lambda through the latest snapshot rather than
     // closing over the one it was composed with.
@@ -142,6 +150,19 @@ public fun <T> ReorderableColumn(
         dragIndex = -1
         dragOffset = 0f
     }
+    // TalkBack cannot drag: "Move up" and "Move down" on each row's handle do the same.
+    val move: (Int, Int) -> Boolean = { from, to ->
+        val list = working
+        if (dragIndex >= 0 || from !in list.indices || to !in list.indices || from == to) {
+            false
+        } else {
+            working = list.toMutableList().apply { add(to, removeAt(from)) }
+            currentOnReorder(working)
+            true
+        }
+    }
+    val upLabel = stringResource(R.string.rows_reorder_move_up)
+    val downLabel = stringResource(R.string.rows_reorder_move_down)
     val still = LocalReduceMotion.current
     val ledger = remember { ReorderLedger<T>() }
     // Read here so a row finishing its way out redraws the column without it.
@@ -183,7 +204,7 @@ public fun <T> ReorderableColumn(
                     dragOffset = dragOffset,
                     settleTo = settling[rowKey] ?: 0f,
                     onSettled = { settling.remove(rowKey) },
-                    rowHeight = rowHeight,
+                    rowHeight = shownHeight,
                     position = row.number,
                     label = row.name,
                     onDelete = onDelete?.let { delete -> { delete(item) } },
@@ -191,7 +212,14 @@ public fun <T> ReorderableColumn(
                     // it would rebuild the row halfway out.
                     deletable = leaving || !keepLast || working.size > 1,
                     modifier = if (moving) Modifier.rowPresence(presence, leaving) else Modifier,
-                    handle = Modifier.pointerInput(rowPx) {
+                    handle = Modifier.semantics {
+                        if (!leaving) {
+                            customActions = listOfNotNull(
+                                CustomAccessibilityAction(upLabel.format(row.name)) { move(liveIndex, liveIndex - 1) }.takeIf { row.index > 0 },
+                                CustomAccessibilityAction(downLabel.format(row.name)) { move(liveIndex, liveIndex + 1) }.takeIf { row.index < working.lastIndex },
+                            )
+                        }
+                    }.pointerInput(rowPx) {
                         detectDragGestures(
                             onDragStart = {
                                 dragIndex = liveIndex

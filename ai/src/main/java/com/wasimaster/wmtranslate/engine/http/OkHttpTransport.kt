@@ -56,12 +56,14 @@ class OkHttpTransport(
     }
 
     /**
-     * [HttpRequest.timeoutMs] caps the whole of a [send], from connecting to the last byte of
-     * the body, so a server that trickles or stalls cannot hold the caller forever. Before, the
-     * default 20 s meant "no cap at all", only the 60 s read timeout between bytes.
+     * A [HttpRequest.timeoutMs] a caller chose caps the whole of a [send], from connecting to the
+     * last byte of the body. The default stays what it always was in the apps that share this
+     * transport, no total cap with 60 s allowed between bytes: capping it at 20 s cut off every slow
+     * answer they never gave a timeout of their own, while a stalled server is caught either way.
      */
     private fun clientFor(request: HttpRequest): OkHttpClient =
-        client.newBuilder().callTimeout(request.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS).build()
+        if (request.timeoutMs == DEFAULT_TIMEOUT) client
+        else client.newBuilder().callTimeout(request.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS).build()
 
     /**
      * For [lines], [HttpRequest.timeoutMs] is how long the stream may go quiet: the wait for the
@@ -137,6 +139,7 @@ class OkHttpTransport(
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
+        private const val DEFAULT_TIMEOUT = 20_000L
 
         /**
          * The longest line [lines] will hold. An event of a streamed answer is a few hundred

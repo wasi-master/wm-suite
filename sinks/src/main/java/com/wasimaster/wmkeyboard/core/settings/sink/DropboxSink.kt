@@ -119,6 +119,7 @@ class DropboxSink(
         runCancellable {
             val out = ArrayList<SinkEntry>()
             var cursor: String? = null
+            val cursors = PageTokens()
             do {
                 val request = if (cursor == null) {
                     rpc("files/list_folder", buildJsonObject { put("path", JsonPrimitive("")) })
@@ -137,12 +138,13 @@ class DropboxSink(
                         ?.takeIf { AutoBackupNaming.isListed(it.name) }
                         ?.let(out::add)
                 }
+                // A cursor given twice would list the same page forever.
                 cursor = if (root["has_more"]?.jsonPrimitive?.contentOrNull == "true") {
-                    root["cursor"]?.jsonPrimitive?.contentOrNull
+                    cursors.next(root["cursor"]?.jsonPrimitive?.contentOrNull)
                 } else {
                     null
                 }
-            } while (!cursor.isNullOrEmpty())
+            } while (cursor != null)
             out
         }
     }

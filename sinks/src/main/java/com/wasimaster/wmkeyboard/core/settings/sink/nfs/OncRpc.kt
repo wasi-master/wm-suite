@@ -161,7 +161,8 @@ class RpcClient private constructor(
         while (true) {
             val mark = input.readInt()
             val length = mark and LAST_FRAGMENT.inv()
-            if (length > MAX_RECORD) throw IOException("rpc: record of $length bytes")
+            // The record, not only each fragment: endless small fragments filled the memory as well.
+            if (length > MAX_RECORD - out.size()) throw IOException("rpc: record over $MAX_RECORD bytes")
             val part = ByteArray(length)
             input.readFully(part)
             out.write(part)

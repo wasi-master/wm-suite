@@ -35,6 +35,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.abs
 import kotlin.math.max
@@ -59,6 +62,10 @@ import kotlin.math.min
  * the topmost of overlapping siblings only, and moves the value itself — see
  * [detectSliderTouches]. Up and down leave the row rather than moving the
  * value — see [moveFocusOffSlider].
+ *
+ * [contentDescription] names the slider for TalkBack, which otherwise read an
+ * unnamed "37 percent", and [stateDescription] is what it reads for the value:
+ * the row's own readout ("300 ms") rather than a percentage of the track.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +76,8 @@ fun WmSlider(
     enabled: Boolean = true,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     onValueChangeFinished: (() -> Unit)? = null,
+    contentDescription: String? = null,
+    stateDescription: String? = null,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val colors = SliderDefaults.colors()
@@ -99,6 +108,13 @@ fun WmSlider(
                 )
             },
             valueRange = valueRange,
+            // The row's swipe and hold actions too, on the node TalkBack lands on.
+            modifier = (
+                if (contentDescription == null && stateDescription == null) Modifier else Modifier.semantics {
+                    contentDescription?.let { this.contentDescription = it }
+                    stateDescription?.let { this.stateDescription = it }
+                }
+                ).rowAccessibilityActions(),
         )
         // A disabled slider takes no touches, Material's or this layer's.
         if (enabled) {

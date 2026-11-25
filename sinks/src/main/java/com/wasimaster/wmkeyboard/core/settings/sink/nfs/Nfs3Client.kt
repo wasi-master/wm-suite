@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.settings.sink.nfs
 
+import com.wasimaster.wmkeyboard.core.settings.sink.SinkLimits
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -118,6 +119,8 @@ class Nfs3Client private constructor(
             r.uint() // count
             val eof = r.bool()
             val data = r.opaque()
+            // A server that never says eof would be read until the memory ran out.
+            if (out.size() + data.size.toLong() > SinkLimits.FILE_BYTES) throw IOException("nfs: file over ${SinkLimits.FILE_BYTES / (1024 * 1024)} MB")
             out.write(data)
             offset += data.size
             if (eof || data.isEmpty()) return out.toByteArray()

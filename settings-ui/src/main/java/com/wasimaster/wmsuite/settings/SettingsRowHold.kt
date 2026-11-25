@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.ArrowForward
@@ -363,6 +364,48 @@ public fun Modifier.settingLinkHold(
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 event.changes.forEach { it.consume() }
                 if (event.changes.none { it.pressed }) break
+            }
+        }
+    }
+}
+
+/**
+ * [settingLinkHold]'s long press as a TalkBack action, since a screen reader
+ * cannot hold a row: "More options" opening the same menu, or "Copy link"
+ * where the hold copies the link straight away. Null when [hold] has nothing
+ * to offer. The row puts it where TalkBack lands, through
+ * `LocalRowAccessibilityActions`: the frame the hold is on is not that node.
+ */
+@Composable
+internal fun rememberRowHoldAction(
+    hold: RowHold?,
+    disabledReason: DisabledReason? = null,
+    info: RowInfo? = null,
+): CustomAccessibilityAction? {
+    if (hold == null) return null
+    val links = LocalSettingLinks.current
+    val row = LocalRowLinkKey.current
+    if ((links == null || row == null) && disabledReason == null && info == null) return null
+    val route = currentLinkRoute()
+    val menu = LocalRowFavourites.current != null || disabledReason != null || info != null
+    val context = LocalContext.current
+    val path = rememberSettingPath()
+    val label = stringResource(if (menu) R.string.rows_hold_more_options else R.string.favourites_copy_link)
+    return CustomAccessibilityAction(label) {
+        // As the hold: which row it is is worked out when it is asked for, not while composing.
+        val target = if (links != null && row != null) links.target(route, row.title, row.key) else null
+        when {
+            target == null && disabledReason == null && info == null -> false
+            menu -> {
+                hold.at = DpOffset.Zero
+                hold.reason = disabledReason
+                hold.info = info
+                hold.held = target
+                true
+            }
+            else -> {
+                links?.copy(context, target!!, path())
+                true
             }
         }
     }

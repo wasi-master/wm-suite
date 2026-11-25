@@ -66,7 +66,15 @@ object RecurrenceExpander {
                 emitted++
                 if (rule.count != null && emitted >= rule.count) return@sequence
             }
-            val periods = r.periods(if (rule.count == null) from else null).iterator()
+            // A COUNT rule counts every occurrence before [from] too, so it may skip ahead only
+            // where each period holds the same number: then the skipped ones are counted, not walked.
+            val ahead = if (rule.count != null && from != null) r.countedSkip(from, startAlways) else null
+            if (ahead != null) {
+                val before = emitted + ahead.second
+                if (before >= rule.count!!) return@sequence
+                emitted = before.toInt()
+            }
+            val periods = (if (ahead != null) r.periodsFrom(ahead.first, null) else r.periods(if (rule.count == null) from else null)).iterator()
             val limit = emptyLimit(rule.freq)
             var empty = 0
             while (true) {
@@ -157,17 +165,20 @@ object RecurrenceExpander {
             byHour.distinct().flatMap { h -> byMinute.distinct().flatMap { m -> bySecond.distinct().map { s -> LocalTime.of(h, m, s) } } }.sorted()
         }
 
-        fun periods(from: LocalDateTime?): Sequence<Period> = when (freq) {
-            Freq.YEARLY -> generateSequence(skip(from)) { it + 1 }.map { k -> yearPeriod(Math.addExact(start.year, Math.multiplyExact(k, interval))) }
-            Freq.MONTHLY -> generateSequence(skip(from)) { it + 1 }.map { k ->
+        fun periods(from: LocalDateTime?): Sequence<Period> = periodsFrom(skip(from), from)
+
+        /** Periods from index [k0] on; the sub-daily ones start from [from] instead. */
+        fun periodsFrom(k0: Int, from: LocalDateTime?): Sequence<Period> = when (freq) {
+            Freq.YEARLY -> generateSequence(k0) { it + 1 }.map { k -> yearPeriod(Math.addExact(start.year, Math.multiplyExact(k, interval))) }
+            Freq.MONTHLY -> generateSequence(k0) { it + 1 }.map { k ->
                 val ym = YearMonth.from(start).plusMonths(k.toLong() * interval)
                 datePeriod(daysOf(ym.atDay(1), ym.lengthOfMonth()))
             }
             Freq.WEEKLY -> {
                 val first = start.toLocalDate().with(TemporalAdjusters.previousOrSame(wkst))
-                generateSequence(skip(from)) { it + 1 }.map { k -> datePeriod(daysOf(first.plusWeeks(k.toLong() * interval), 7)) }
+                generateSequence(k0) { it + 1 }.map { k -> datePeriod(daysOf(first.plusWeeks(k.toLong() * interval), 7)) }
             }
-            Freq.DAILY -> generateSequence(skip(from)) { it + 1 }.map { k -> datePeriod(listOf(start.toLocalDate().plusDays(k.toLong() * interval))) }
+            Freq.DAILY -> generateSequence(k0) { it + 1 }.map { k -> datePeriod(listOf(start.toLocalDate().plusDays(k.toLong() * interval))) }
             Freq.HOURLY, Freq.MINUTELY, Freq.SECONDLY -> subDaily(from)
         }
 
@@ -182,6 +193,54 @@ object RecurrenceExpander {
                 else -> 0
             }
             return (units / interval).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+        }
+
+        /**
+         * For a COUNT rule: the period index to go on from for [from], and how many occurrences the
+         * periods before it hold, or null when that cannot be known without walking them. Period 0
+         * is counted as the walk would, since it may hold times before DTSTART; every later one holds
+         * [perPeriod].
+         */
+        fun countedSkip(from: LocalDateTime, startAlways: Boolean): Pair<Int, Long>? {
+            val k = skip(from)
+            if (k < 2) return null
+            val each = perPeriod() ?: return null
+            val first = periodsFrom(0, null).first().candidates.count { it > start || (it == start && !startAlways) }
+            return k to first + (k - 1).toLong() * each
+        }
+
+        /**
+         * How many occurrences every period holds when that is the same for all of them: a plain
+         * DAILY or WEEKLY, a day of the month every month has, an nth weekday (1st to 4th, or last
+         * to 4th from last) of each month. Null for anything else, such as the 31st or a 5th Monday.
+         */
+        private fun perPeriod(): Int? {
+            if (byYearDay.isNotEmpty() || byWeekNo.isNotEmpty() || times.isEmpty()) return null
+            val days = when (freq) {
+                Freq.DAILY -> if (byMonth.isEmpty() && byMonthDay.isEmpty() && byDay.isEmpty()) 1 else return null
+                Freq.WEEKLY -> if (byMonth.isEmpty() && byMonthDay.isEmpty()) byDay.map { it.day }.distinct().size.takeIf { it > 0 } ?: 7 else return null
+                Freq.MONTHLY -> if (byMonth.isEmpty()) daysEachMonth(28) ?: return null else return null
+                Freq.YEARLY -> {
+                    val months = byMonth.distinct()
+                    if (months.isEmpty() || months.any { it !in 1..12 }) return null
+                    val shortest = months.minOf { if (it == 2) 28 else if (it in setOf(4, 6, 9, 11)) 30 else 31 }
+                    months.size * (daysEachMonth(shortest) ?: return null)
+                }
+                else -> return null
+            }
+            val n = days * times.size
+            if (bySetPos.isEmpty()) return n
+            return bySetPos.map { if (it > 0) it - 1 else n + it }.filter { it in 0 until n }.distinct().size
+        }
+
+        /** Days a month of at least [shortest] days always holds, or null when that varies. */
+        private fun daysEachMonth(shortest: Int): Int? = when {
+            byMonthDay.isNotEmpty() && byDay.isEmpty() ->
+                // One sign only: the 1st and the 28th from last are one day in a 28-day February.
+                byMonthDay.distinct().takeIf { d -> d.all { it in 1..shortest } || d.all { it in -shortest..-1 } }?.size
+            byDay.isNotEmpty() && byMonthDay.isEmpty() ->
+                byDay.distinct().takeIf { d -> d.all { it.ordinal in 1..4 } || d.all { it.ordinal in -4..-1 } }?.size
+            else -> null
         }
 
         private fun daysOf(first: LocalDate, n: Int): List<LocalDate> = List(n) { first.plusDays(it.toLong()) }

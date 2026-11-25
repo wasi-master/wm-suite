@@ -160,6 +160,7 @@ class S3Sink(private val config: S3Config) : BackupSink {
         runCancellable {
             val out = ArrayList<SinkEntry>()
             var token: String? = null
+            val tokens = PageTokens()
             do {
                 val query = buildMap {
                     put("list-type", "2")
@@ -187,8 +188,9 @@ class S3Sink(private val config: S3Config) : BackupSink {
                         modifiedAtMs = item.modifiedAtMs,
                     )
                 }
-                token = page.continuationToken
-            } while (!token.isNullOrEmpty())
+                // A token given twice would list the same page forever.
+                token = tokens.next(page.continuationToken)
+            } while (token != null)
             out
         }
     }

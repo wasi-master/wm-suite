@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.wasimaster.wmkeyboard.core.ui.LocalRowAccessibilityActions
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -313,7 +314,12 @@ public fun HighlightableRow(
                 .settingLinkHold(hold, disabledReason, whatIsThis)
                 .then(if (isNew) Modifier.border(1.5.dp, NewRowGold, RoundedCornerShape(12.dp)) else Modifier),
         ) {
-            content()
+            // The hold as a TalkBack action, on the row's own node: see [rememberRowHoldAction].
+            val action = rememberRowHoldAction(hold, disabledReason, whatIsThis)
+            val outer = LocalRowAccessibilityActions.current
+            CompositionLocalProvider(LocalRowAccessibilityActions provides if (action == null) outer else outer + action) {
+                content()
+            }
             RowHoldMenu(hold)
         }
     }

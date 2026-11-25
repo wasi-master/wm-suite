@@ -136,9 +136,14 @@ class ImapClient(input: InputStream, output: OutputStream) {
         output.flush()
 
         val untagged = ArrayList<Reply>()
+        // All the untagged replies together, capped: a server that never sends the tagged one
+        // would otherwise be read into memory until it ran out.
+        var held = 0L
         while (true) {
             val reply = readReply()
             val text = reply.text
+            held += text.length + reply.literals.sumOf { it.size.toLong() }
+            if (held > MAX_RESPONSE) throw IOException("IMAP: response over ${MAX_RESPONSE / (1024 * 1024)} MB")
             if (text.startsWith("$me ")) {
                 val rest = text.substring(me.length + 1)
                 val kind = rest.substringBefore(' ').uppercase()
@@ -170,13 +175,18 @@ class ImapClient(input: InputStream, output: OutputStream) {
     fun readReply(): Reply {
         val text = StringBuilder()
         val literals = ArrayList<ByteArray>()
+        var held = 0L
         while (true) {
             val line = readLine() ?: throw IOException("IMAP: connection closed")
             text.append(line)
+            // A line may end in a literal again and again; each is capped, and so is the whole.
+            held += line.length
+            if (held > MAX_RESPONSE) throw IOException("IMAP: reply over ${MAX_RESPONSE / (1024 * 1024)} MB")
             val m = LITERAL_AT_END.find(line) ?: break
             // Digits past an Int threw NumberFormatException, not the IOException callers handle.
             val n = m.groupValues[1].toIntOrNull() ?: throw IOException("IMAP: literal of ${m.groupValues[1]} bytes")
-            if (n > MAX_LITERAL) throw IOException("IMAP: literal of $n bytes")
+            if (n > MAX_LITERAL || held + n > MAX_RESPONSE) throw IOException("IMAP: literal of $n bytes")
+            held += n
             val bytes = ByteArray(n)
             var read = 0
             while (read < n) {
@@ -219,6 +229,9 @@ class ImapClient(input: InputStream, output: OutputStream) {
         private val FETCH = Regex("^\\* \\d+ FETCH", RegexOption.IGNORE_CASE)
         private const val MAX_LITERAL = 64 * 1024 * 1024
         private const val MAX_LINE = 1024 * 1024
+
+        /** One command's whole answer: a backup's literal and room to spare for the lines around it. */
+        private const val MAX_RESPONSE = MAX_LITERAL + 16L * 1024 * 1024
 
         /** A quoted string, or null when [s] needs a literal: a line break, a NUL, or anything past ASCII. */
         fun quote(s: String): String? {

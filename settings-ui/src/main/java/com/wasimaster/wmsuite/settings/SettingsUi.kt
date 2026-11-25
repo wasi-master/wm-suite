@@ -59,6 +59,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.ArrowBack
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Restore
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +76,8 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import com.wasimaster.wmkeyboard.core.ui.LocalRowAccessibilityActions
+import com.wasimaster.wmkeyboard.core.ui.rowAccessibilityActions
 import kotlinx.coroutines.CoroutineScope
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -1107,11 +1111,17 @@ public fun WmRow(
         else Text(title, modifier = tag)
     }
     val onTitleLine = trailingOnTitleLine && trailing != null
+    // The row's swipe and hold actions, where TalkBack lands: the click target when the row
+    // has one, else its name, made one node with them so they have somewhere to be read from.
+    val rowActions = LocalRowAccessibilityActions.current
+    val named: @Composable () -> Unit = if (rowActions.isEmpty() || onClick != null) headline else {
+        { Box(Modifier.semantics(mergeDescendants = true) { customActions = rowActions }) { headline() } }
+    }
     ListItem(
-        headlineContent = if (!onTitleLine) headline else {
+        headlineContent = if (!onTitleLine) named else {
             {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { headline() }
+                    Box(Modifier.weight(1f)) { named() }
                     // The trailing slot's own colour: moving the furniture up
                     // to the headline would otherwise repaint a chevron or a
                     // value in the headline's stronger `onSurface`.
@@ -1159,7 +1169,7 @@ public fun WmRow(
                 else Modifier.clickable(enabled = enabled) {
                     if (flightTo != null) FlightOrigin.leaving(screen)
                     onClick()
-                },
+                }.rowAccessibilityActions(),
             )
             // Inside the click target, so the ripple keeps the row's own bounds.
             .then(if (reveal == null) Modifier else Modifier.leadingGapReveal(reveal)),
@@ -2181,7 +2191,8 @@ public fun WmCollapsingTopBar(
         Box(
             modifier = Modifier
                 .align(pose.alignment)
-                .height(CollapsedBarHeight)
+                // At least the strip's height: a fixed one clipped the title under a large font.
+                .heightIn(min = CollapsedBarHeight)
                 .widthIn(max = titleMax)
                 // Placement, not translation: a shared heading has to land
                 // where the layout says it is, and reading the scroll state in

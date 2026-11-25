@@ -20,7 +20,10 @@
     <string name="favourites_remove">Remove from favourites</string>
     <string name="home_hold_what_is_this">What is this?</string>
     <string name="home_info_desc">More about %1$s</string>
+    <string name="rows_hold_more_options">More options</string>
     <string name="rows_reorder_handle_desc">Reorder %1$s</string>
+    <string name="rows_reorder_move_down">Move %1$s down</string>
+    <string name="rows_reorder_move_up">Move %1$s up</string>
     <string name="rows_reorder_position_label">%1$d.</string>
     <string name="rows_reorder_remove_desc">Remove %1$s</string>
     <string name="settings_depth_everything">Everything</string>

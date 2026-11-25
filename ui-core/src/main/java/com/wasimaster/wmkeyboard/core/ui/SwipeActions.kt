@@ -24,9 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +47,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -62,8 +67,9 @@ enum class SwipeTone { NEUTRAL, ACCENT, DESTRUCTIVE }
  *
  * Every action here must also be reachable on the row itself (a trailing
  * button, its overflow menu, the editor the row opens). A swipe is invisible
- * to TalkBack and to anyone who has not found it, so it is a shortcut to what
- * the row already offers, never the only way to it.
+ * to anyone who has not found it, and reaches TalkBack only where the row puts
+ * [LocalRowAccessibilityActions] on its node, so it is a shortcut to what the
+ * row already offers, never the only way to it.
  */
 @Immutable
 class SwipeAction(
@@ -72,6 +78,21 @@ class SwipeAction(
     val tone: SwipeTone = SwipeTone.NEUTRAL,
     val onClick: () -> Unit,
 )
+
+/**
+ * What a row hides behind gestures, as TalkBack actions: its swipe actions, which
+ * [SwipeActionsRow] adds, and anything a caller adds (the settings rows' long press).
+ * TalkBack lands on a node inside the row, not on the row's frame, so the row puts these on
+ * that node with [rowAccessibilityActions].
+ */
+val LocalRowAccessibilityActions = compositionLocalOf<List<CustomAccessibilityAction>> { emptyList() }
+
+/** [LocalRowAccessibilityActions] on this node, the one TalkBack lands on for the row. */
+@Composable
+fun Modifier.rowAccessibilityActions(): Modifier {
+    val actions = LocalRowAccessibilityActions.current
+    return if (actions.isEmpty()) this else semantics { customActions = actions }
+}
 
 /**
  * The colour pairs the buttons behind a row are drawn in, one per [SwipeTone].
@@ -283,7 +304,12 @@ fun SwipeActionsRow(
                     },
                 ),
         ) {
-            content()
+            // TalkBack cannot swipe: the same actions, offered on the row's own node.
+            val outer = LocalRowAccessibilityActions.current
+            CompositionLocalProvider(
+                LocalRowAccessibilityActions provides outer + actions.map { a -> CustomAccessibilityAction(a.label) { a.onClick(); true } },
+                content = content,
+            )
             // While the row stands open a tap on it closes it, rather than
             // opening whatever the row opens with the buttons still showing.
             if (open) {

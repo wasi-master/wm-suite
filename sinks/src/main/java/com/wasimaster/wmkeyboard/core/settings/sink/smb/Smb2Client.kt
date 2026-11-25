@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.settings.sink.smb
 
+import com.wasimaster.wmkeyboard.core.settings.sink.SinkLimits
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
@@ -288,9 +289,13 @@ internal class Smb2Client private constructor(
             response.expect(STATUS_SUCCESS, "read")
             val b = response.bytes
             val dataOffset = b.u8(HEADER_BYTES + 2)
-            val length = b.u32(HEADER_BYTES + 4).toInt()
-            if (length == 0) break
-            out.write(b, dataOffset, length)
+            val length = b.u32(HEADER_BYTES + 4)
+            if (length == 0L) break
+            // Inside the frame, and the file capped: a server that never says end of file was read
+            // until the memory ran out, and a length past the frame threw IndexOutOfBounds.
+            if (length > b.size - dataOffset) throw IOException("bad SMB read")
+            if (out.size() + length > SinkLimits.FILE_BYTES) throw IOException("SMB: file over ${SinkLimits.FILE_BYTES / (1024 * 1024)} MB")
+            out.write(b, dataOffset, length.toInt())
             offset += length
         }
         return out.toByteArray()
@@ -299,7 +304,10 @@ internal class Smb2Client private constructor(
     fun list(dir: Handle): List<DirEntry> {
         val out = ArrayList<DirEntry>()
         var first = true
+        var pages = 0
         while (true) {
+            // A server that never answers "no more files" would be asked forever.
+            if (++pages > SinkLimits.PAGES) throw IOException("SMB: directory listing never ended")
             val pattern = utf16("*")
             val body = LeWriter()
             body.u16(33).u8(FILE_DIRECTORY_INFORMATION).u8(if (first) QUERY_RESTART else 0).u32(0).bytes(dir.id)
@@ -310,10 +318,12 @@ internal class Smb2Client private constructor(
             response.expect(STATUS_SUCCESS, "query directory")
             val b = response.bytes
             var at = b.u16(HEADER_BYTES + 2)
-            val end = at + b.u32(HEADER_BYTES + 4).toInt()
+            val end = at + b.u32(HEADER_BYTES + 4)
+            if (end > b.size) throw IOException("bad SMB directory listing")
             while (at < end) {
                 val next = b.u32(at).toInt()
                 val nameLength = b.u32(at + 60).toInt()
+                if (at + 64L + nameLength > b.size) throw IOException("bad SMB directory listing")
                 val name = fromUtf16(b, at + 64, nameLength)
                 if (name != "." && name != "..") {
                     out += DirEntry(

@@ -7,6 +7,7 @@ import com.wasimaster.wmsuite.sinks.net.runCancellable
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -207,19 +208,19 @@ class FtpSink(private val config: FtpConfig) : BackupSink {
         fun listing(): List<FtpListing.Entry> {
             // MLSD first: it is the only listing with a defined format. LIST is
             // the fallback, and its output is prose.
-            val machine = runCatching { dataCommand("MLSD") }.getOrNull()
+            val machine = runCatching { dataCommand("MLSD", SinkLimits.LISTING_BYTES) }.getOrNull()
             if (machine != null) {
                 val parsed = FtpListing.parseMlsd(machine.toString(Charsets.UTF_8).lines())
                 if (parsed.isNotEmpty()) return parsed
             }
-            val human = dataCommand("LIST")
+            val human = dataCommand("LIST", SinkLimits.LISTING_BYTES)
             return FtpListing.parseList(
                 human.toString(Charsets.UTF_8).lines(),
                 System.currentTimeMillis(),
             )
         }
 
-        fun retrieve(name: String): ByteArray = dataCommand("RETR $name")
+        fun retrieve(name: String): ByteArray = dataCommand("RETR $name", SinkLimits.FILE_BYTES)
 
         fun store(name: String, bytes: ByteArray) {
             openDataConnection().use { data ->
@@ -238,12 +239,12 @@ class FtpSink(private val config: FtpConfig) : BackupSink {
             if (codeOf(reply) !in 200..299) throw BackupSinkException(statusError(reply))
         }
 
-        /** Runs a command whose answer arrives on a data connection. */
-        private fun dataCommand(request: String): ByteArray {
+        /** Runs a command whose answer arrives on a data connection, of at most [limit] bytes. */
+        private fun dataCommand(request: String, limit: Long): ByteArray {
             val bytes = openDataConnection().use { data ->
                 val reply = command(request)
                 if (codeOf(reply) !in 100..199) throw BackupSinkException(statusError(reply))
-                data.getInputStream().readBytes().also { netCall.received(it.size.toLong()) }
+                data.getInputStream().readCapped(limit, "FTP ${request.substringBefore(' ')}").also { netCall.received(it.size.toLong()) }
             }
             val done = readReply()
             if (codeOf(done) !in 200..299) throw BackupSinkException(statusError(done))
@@ -307,14 +308,16 @@ class FtpSink(private val config: FtpConfig) : BackupSink {
          * leave the rest in the buffer and desynchronise every command after.
          */
         private fun readReply(): String {
-            val first = reader.readLine() ?: throw BackupSinkException(SinkError.IO)
+            // Capped, line and reply: a server that never ends a line or a reply ran the memory out.
+            val first = reader.readLineCapped(MAX_REPLY_CHARS, "FTP") ?: throw BackupSinkException(SinkError.IO)
             if (failedCode == 0 && codeOf(first) >= 400) failedCode = codeOf(first)
             if (first.length < 4 || first[3] != '-') return first
             val code = first.substring(0, 3)
             val all = StringBuilder(first)
             while (true) {
-                val line = reader.readLine() ?: break
+                val line = reader.readLineCapped(MAX_REPLY_CHARS, "FTP") ?: break
                 all.append('\n').append(line)
+                if (all.length > MAX_REPLY_CHARS) throw IOException("FTP: reply over $MAX_REPLY_CHARS characters")
                 if (line.startsWith("$code ")) break
             }
             return all.toString()
@@ -348,5 +351,8 @@ class FtpSink(private val config: FtpConfig) : BackupSink {
 
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
+
+        /** The longest control reply, all its lines together; a FEAT or HELP answer is a few hundred. */
+        private const val MAX_REPLY_CHARS = 1024 * 1024
     }
 }

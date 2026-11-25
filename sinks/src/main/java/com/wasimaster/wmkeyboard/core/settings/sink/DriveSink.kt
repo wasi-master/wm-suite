@@ -278,6 +278,7 @@ class DriveSink(
         runCancellable {
             val out = ArrayList<SinkEntry>()
             var pageToken: String? = null
+            val tokens = PageTokens()
             val parent = parentId()
             do {
                 val url = FILES_URL.toHttpUrl().newBuilder()
@@ -300,8 +301,8 @@ class DriveSink(
                         ?.takeIf { AutoBackupNaming.isListed(it.name) }
                         ?.let(out::add)
                 }
-                pageToken = root["nextPageToken"]?.jsonPrimitive?.contentOrNull
-            } while (!pageToken.isNullOrEmpty())
+                pageToken = tokens.next(root["nextPageToken"]?.jsonPrimitive?.contentOrNull)
+            } while (pageToken != null)
             out
         }
     }

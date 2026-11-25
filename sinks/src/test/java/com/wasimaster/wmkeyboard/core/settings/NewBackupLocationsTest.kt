@@ -143,7 +143,7 @@ class NewBackupLocationsTest {
 
     /**
      * JSch finds its algorithm classes by name, which R8 cannot see. Every one
-     * the SFTP sink can reach must be kept by `proguard-rules.pro`, or a
+     * the SFTP sink can reach must be kept by `consumer-rules.pro`, or a
      * release build fails the first SFTP backup with ClassNotFoundException.
      */
     @Test

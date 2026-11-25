@@ -141,6 +141,7 @@ class OneDriveSink(
         runCancellable {
             val out = ArrayList<SinkEntry>()
             var url: String? = "$APP_ROOT/children?\$select=$SELECT&\$top=$PAGE_SIZE"
+            val links = PageTokens()
             while (!url.isNullOrEmpty()) {
                 val page = call(authorized(url).get().build()) { it.body?.string().orEmpty() }
                 val root = runCatching { json.parseToJsonElement(page).jsonObject }.getOrNull()
@@ -150,7 +151,7 @@ class OneDriveSink(
                         ?.takeIf { AutoBackupNaming.isListed(it.name) }
                         ?.let(out::add)
                 }
-                url = root["@odata.nextLink"]?.jsonPrimitive?.contentOrNull
+                url = links.next(root["@odata.nextLink"]?.jsonPrimitive?.contentOrNull)
             }
             out
         }
