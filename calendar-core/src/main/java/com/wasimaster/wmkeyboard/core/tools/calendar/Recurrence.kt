@@ -2,7 +2,6 @@ package com.wasimaster.wmkeyboard.core.tools.calendar
 
 import com.wasimaster.wmkeyboard.core.tools.CalendarSystems
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -268,13 +267,12 @@ object RRule {
         if (mo.toInt() !in 1..12 || d.toInt() !in 1..CalendarSystems.gregorianMonthLength(y.toInt(), mo.toInt())) return null
         if (h.isNotEmpty() && (h.toInt() > 23 || mi.toInt() > 59 || s.toInt() > 60)) return null
         if (h.isEmpty()) return EventDate(y.toInt(), mo.toInt(), d.toInt())
-        val cal = Calendar.getInstance(if (z.isNotEmpty()) EventDraft.UTC else zone).apply {
-            clear()
-            set(y.toInt(), mo.toInt() - 1, d.toInt(), h.toInt(), mi.toInt(), s.toInt())
+        val cal = gregorianCalendar(if (z.isNotEmpty()) EventDraft.UTC else zone).apply {
+            setAstronomical(y.toInt(), mo.toInt() - 1, d.toInt(), h.toInt(), mi.toInt(), s.toInt())
         }
         return EventDate.of(cal.timeInMillis, zone)
     }
 
     private fun format(millis: Long, pattern: String): String =
-        SimpleDateFormat(pattern, Locale.ROOT).apply { timeZone = EventDraft.UTC }.format(Date(millis))
+        SimpleDateFormat(pattern, Locale.ROOT).apply { calendar = gregorianCalendar(EventDraft.UTC) }.format(Date(millis))
 }

@@ -174,7 +174,8 @@ class ImapClient(input: InputStream, output: OutputStream) {
             val line = readLine() ?: throw IOException("IMAP: connection closed")
             text.append(line)
             val m = LITERAL_AT_END.find(line) ?: break
-            val n = m.groupValues[1].toInt()
+            // Digits past an Int threw NumberFormatException, not the IOException callers handle.
+            val n = m.groupValues[1].toIntOrNull() ?: throw IOException("IMAP: literal of ${m.groupValues[1]} bytes")
             if (n > MAX_LITERAL) throw IOException("IMAP: literal of $n bytes")
             val bytes = ByteArray(n)
             var read = 0

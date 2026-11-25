@@ -191,7 +191,7 @@ object AutoBackupNaming {
     fun isListed(displayName: String): Boolean =
         isOurs(displayName) || isOurs(displayName, frequent = true) ||
             com.wasimaster.wmkeyboard.core.settings.sync.SyncNaming.isOurs(displayName) ||
-            appFiles(displayName)
+            appFiles(displayName) || registered(displayName)
 
     /**
      * Files another app in the suite keeps through these sinks. Each app names its own,
@@ -200,12 +200,33 @@ object AutoBackupNaming {
     @Volatile
     var appFiles: (String) -> Boolean = { false }
 
-    /** Whether [displayName] is one of our half-written files, backup or sync, ours to sweep. */
+    private val registeredFiles = java.util.concurrent.CopyOnWriteArraySet<Pair<String, String>>()
+
+    /**
+     * Adds files named `prefix…extension` to what listings return, next to [appFiles].
+     * `com.wasimaster.wmsuite.sinks.BackupPipeline` registers its own, so an app need not.
+     */
+    fun registerFiles(prefix: String, extension: String) {
+        if (prefix.isNotEmpty() && extension.isNotEmpty()) registeredFiles += prefix to extension
+    }
+
+    private fun registered(name: String): Boolean =
+        registeredFiles.any { (prefix, extension) -> name.length > prefix.length + extension.length && name.startsWith(prefix) && name.endsWith(extension) }
+
+    /**
+     * Whether [displayName] is one of our half-written files, backup or sync, ours to sweep.
+     * A folder provider that forces the MIME type's extension onto a name makes `x.part`
+     * `x.part.zip`, which is still ours.
+     */
     fun isPart(displayName: String): Boolean =
+        isBarePart(displayName.substringBeforeLast('.', "").takeIf { it.endsWith(PART_SUFFIX) || it.endsWith(UPLOAD_SUFFIX) } ?: displayName)
+
+    private fun isBarePart(displayName: String): Boolean =
         (displayName.startsWith(PREFIX) || displayName.startsWith(FREQUENT_PREFIX) ||
             displayName.startsWith(com.wasimaster.wmkeyboard.core.settings.sync.SyncNaming.PREFIX) ||
             displayName.startsWith(com.wasimaster.wmkeyboard.core.settings.sync.SyncNaming.GROUP_PREFIX) ||
-            appFiles(displayName.removeSuffix(PART_SUFFIX).removeSuffix(UPLOAD_SUFFIX))) &&
+            appFiles(displayName.removeSuffix(PART_SUFFIX).removeSuffix(UPLOAD_SUFFIX)) ||
+            registered(displayName.removeSuffix(PART_SUFFIX).removeSuffix(UPLOAD_SUFFIX))) &&
             (displayName.endsWith(PART_SUFFIX) || displayName.endsWith(UPLOAD_SUFFIX))
 
     /**

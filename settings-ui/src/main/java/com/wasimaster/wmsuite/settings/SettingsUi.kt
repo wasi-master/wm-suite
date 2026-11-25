@@ -125,6 +125,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -903,6 +904,8 @@ private val NavBoundsTransform = BoundsTransform { _, _ ->
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 public fun Modifier.wmSharedElement(key: Any): Modifier {
+    // Reduce motion asked for: drawn where it is, even where the host still provides the transition.
+    if (LocalReduceMotion.current) return this
     val shared = LocalSharedTransition.current ?: return this
     val anim = LocalNavAnimatedScope.current ?: return this
     return with(shared) {
@@ -924,6 +927,8 @@ public fun Modifier.wmSharedElement(key: Any): Modifier {
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 public fun Modifier.wmSharedBounds(key: Any): Modifier {
+    // Reduce motion asked for: drawn where it is, even where the host still provides the transition.
+    if (LocalReduceMotion.current) return this
     val shared = LocalSharedTransition.current ?: return this
     val anim = LocalNavAnimatedScope.current ?: return this
     return with(shared) {
@@ -1749,8 +1754,16 @@ private class HeadingPose(
     private val endX: Float,
     private val expandedY: Float,
     private val centeredExpandedY: Float,
+    private val rtl: Boolean = false,
 ) {
     val fraction: Float get() = scrollBehavior.state.collapsedFraction
+
+    /**
+     * The start edge, for a part that shrinks onto the inset it sits at. A
+     * graphics layer does not mirror, so in right-to-left this is the right
+     * edge, or the title pulled away from the back arrow as it shrank.
+     */
+    val startOrigin: TransformOrigin get() = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
 
     val alignment: Alignment get() = if (centerTitle) Alignment.TopCenter else Alignment.TopStart
 
@@ -1758,7 +1771,7 @@ private class HeadingPose(
         get() = if (centerTitle) Alignment.Center else Alignment.CenterStart
 
     val origin: TransformOrigin
-        get() = if (centerTitle) TransformOrigin(0.5f, 0.5f) else TransformOrigin(0f, 0.5f)
+        get() = if (centerTitle) TransformOrigin(0.5f, 0.5f) else startOrigin
 
     /**
      * Where a part sits: [drop] below the title's line while expanded, and
@@ -1852,7 +1865,7 @@ private fun BoxScope.HeadingBadge(
                     scaleY = s
                     // Its left edge is where it is going, so it shrinks onto
                     // the inset rather than away from it.
-                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    transformOrigin = pose.startOrigin
                 } else {
                     alpha = (1f - f / HeaderIconFadeSpan).coerceIn(0f, 1f)
                     val s = lerp(1f, 0.6f, f)
@@ -1891,7 +1904,7 @@ private fun BoxScope.HeadingIcon(
                 val s = lerp(1f, BarIconScale, f)
                 scaleX = s
                 scaleY = s
-                transformOrigin = TransformOrigin(0f, 0.5f)
+                transformOrigin = pose.startOrigin
             } else {
                 alpha = (1f - f / HeaderIconFadeSpan).coerceIn(0f, 1f)
             }
@@ -1912,7 +1925,7 @@ private fun BoxScope.HeadingIcon(
                 alpha = share
                 scaleX = share
                 scaleY = share
-                transformOrigin = TransformOrigin(0f, 0.5f)
+                transformOrigin = pose.startOrigin
             },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -2141,6 +2154,7 @@ public fun WmCollapsingTopBar(
             endX = endX,
             expandedY = expandedY,
             centeredExpandedY = centeredExpandedY,
+            rtl = LocalLayoutDirection.current == LayoutDirection.Rtl,
         )
         if (headerIcon != null && iconShare > 0f) {
             HeadingIcon(pose, keepIcon, iconStartX, iconEndX, headerAccent, iconTile, iconShare, headerIcon)

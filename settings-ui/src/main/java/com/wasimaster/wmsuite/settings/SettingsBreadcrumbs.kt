@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ChevronRight
+import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.KeyboardArrowRight
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -687,6 +687,8 @@ private fun crumbAccent(from: Float, to: Float): Float {
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun Modifier.crumbBand(): Modifier {
+    // Reduce motion asked for: drawn where it is, even where the host still provides the transition.
+    if (LocalReduceMotion.current) return this
     val shared = LocalSharedTransition.current ?: return this
     val anim = LocalNavAnimatedScope.current ?: return this
     return with(shared) {
@@ -723,6 +725,8 @@ private fun Modifier.crumbBand(): Modifier {
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun Modifier.crumbFlight(key: String): Modifier {
+    // Reduce motion asked for: drawn where it is, even where the host still provides the transition.
+    if (LocalReduceMotion.current) return this
     val shared = LocalSharedTransition.current ?: return this
     val anim = LocalNavAnimatedScope.current ?: return this
     return with(shared) {
@@ -803,7 +807,8 @@ public const val HomeRoute = "home"
 @Composable
 private fun CrumbSeparator(entryId: String) {
     Icon(
-        Icons.Outlined.ChevronRight,
+        // Mirrored: the trail reads from the start edge, so in right-to-left it points left.
+        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
         contentDescription = null,
         modifier = Modifier
             .crumbFlight(crumbSeparatorKey(entryId))

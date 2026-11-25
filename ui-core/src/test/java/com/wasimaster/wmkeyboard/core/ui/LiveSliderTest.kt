@@ -128,17 +128,30 @@ class LiveSliderTest {
         assertEquals("but an edit after it lands", 0.1f, sliderValue, TOLERANCE)
     }
 
+    @Test
+    fun `a release the store does not take goes back to the stored value`() {
+        // A stepped setting that snaps the drop back onto the step it was on,
+        // so the stored value never changes.
+        page(onChange = { commits += it })
+        dragTo(0.75f, lift = true)
+        assertEquals(1, commits.size)
+        compose.mainClock.advanceTimeBy(SLIDER_SETTLE_WAIT_MS)
+        compose.waitForIdle()
+        assertEquals("the thumb is back on the stored value", 0f, sliderValue, TOLERANCE)
+    }
+
     private var sliderValue = 0f
 
     private fun page(
         live: Boolean = false,
         preview: ((Float) -> Unit)? = null,
+        onChange: (Float) -> Unit = { commits += it; stored = it },
     ) {
         compose.setContent {
             slop = LocalViewConfiguration.current.touchSlop
             val slider = rememberLiveSlider(
                 value = stored,
-                onChange = { commits += it; stored = it },
+                onChange = onChange,
                 live = live,
                 preview = preview,
             )
@@ -173,6 +186,9 @@ private const val SLIDER = "live-slider"
 
 /** Past [rememberLiveSlider]'s own 40 ms throttle. */
 private const val SLIDER_WRITE_WAIT_MS = 100L
+
+/** Past [rememberLiveSlider]'s 1 s wait for the store's answer. */
+private const val SLIDER_SETTLE_WAIT_MS = 1_100L
 
 /** Thumb widths shift the answer by under a hundredth on the test's slider. */
 private const val TOLERANCE = 0.01f

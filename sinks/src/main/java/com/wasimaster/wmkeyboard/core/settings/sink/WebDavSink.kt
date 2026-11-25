@@ -233,8 +233,9 @@ class WebDavSink(
         ) {
             href
         } else {
-            val origin = Regex("^https://[^/]+").find(base)?.value ?: return href
-            origin + href
+            // Against the base, http or https: an http server (a Tailscale address) answered
+            // path-only hrefs that were then sent on as "/x/…" and refused as no URL.
+            base.toHttpUrlOrNull()?.resolve(href)?.toString() ?: href
         }
 
     /**

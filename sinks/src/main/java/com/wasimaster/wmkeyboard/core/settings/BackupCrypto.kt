@@ -168,6 +168,7 @@ object BackupCrypto {
     ): OutputStream {
         require(salt.size == SALT_SIZE) { "salt must be $SALT_SIZE bytes" }
         require(iterations in 1..MAX_ITERATIONS) { "iterations out of range" }
+        require(passphrase.isNotEmpty()) { "passphrase must not be empty" }
 
         val nonce = ByteArray(NONCE_SIZE).also { SecureRandom().nextBytes(it) }
         val header = header(iterations, salt, nonce)
@@ -250,6 +251,9 @@ object BackupCrypto {
         val salt = header.copyOfRange(SALT_OFFSET, SALT_OFFSET + SALT_SIZE)
         val nonce = header.copyOfRange(NONCE_OFFSET, NONCE_OFFSET + NONCE_SIZE)
         val mac = macFor(header[KDF_OFFSET]) ?: return refuse(DecryptResult.UnsupportedVersion)
+        // No file was ever sealed with an empty passphrase, and an empty HMAC key throws
+        // IllegalArgumentException, which the catch below does not take.
+        if (passphrase.isEmpty()) return refuse(DecryptResult.BadPassphraseOrCorrupt)
 
         return try {
             val cipher = Cipher.getInstance(TRANSFORMATION).apply {

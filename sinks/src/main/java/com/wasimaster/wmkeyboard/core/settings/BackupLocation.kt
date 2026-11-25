@@ -12,7 +12,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 /**
@@ -147,20 +146,22 @@ data class BackupLocation(
         fun encodeList(locations: List<BackupLocation>): String =
             JsonArray(locations.map(::encode)).toString()
 
-        private fun JsonObject.str(key: String): String = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+        // `as?` rather than `.jsonPrimitive`, which throws on an object or a list: one value of
+        // the wrong shape (an older or newer build's) dropped the whole location.
+        private fun JsonObject.str(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
         private fun JsonObject.flag(key: String, default: Boolean): Boolean =
-            this[key]?.jsonPrimitive?.booleanOrNull ?: default
+            (this[key] as? JsonPrimitive)?.booleanOrNull ?: default
 
-        private fun JsonObject.int(key: String, default: Int): Int = this[key]?.jsonPrimitive?.intOrNull ?: default
+        private fun JsonObject.int(key: String, default: Int): Int = (this[key] as? JsonPrimitive)?.intOrNull ?: default
 
         private fun JsonObject.section(key: String): JsonObject? = runCatching { this[key]?.jsonObject }.getOrNull()
 
         private fun decode(o: JsonObject): BackupLocation? {
             val type = BackupDestination.entries.firstOrNull { it.id == o.str("type") } ?: return null
             val id = o.str("id").ifEmpty { return null }
-            val s3 = o["s3"]?.jsonObject
-            val ftp = o["ftp"]?.jsonObject
+            val s3 = o.section("s3")
+            val ftp = o.section("ftp")
             val sftp = o.section("sftp")
             val smb = o.section("smb")
             val git = o.section("git")
@@ -169,8 +170,8 @@ data class BackupLocation(
                 id = id,
                 type = type,
                 name = o.str("name"),
-                enabled = o["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
-                backup = o["backup"]?.jsonPrimitive?.booleanOrNull ?: true,
+                enabled = o.flag("enabled", true),
+                backup = o.flag("backup", true),
                 folderUri = o.str("folderUri"),
                 webDavUrl = o.str("webDavUrl"),
                 webDavUser = o.str("webDavUser"),
@@ -188,7 +189,7 @@ data class BackupLocation(
                         prefix = s3.str("prefix"),
                         accessKeyId = s3.str("accessKeyId"),
                         secretAccessKey = s3.str("secretAccessKey"),
-                        pathStyle = s3["pathStyle"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        pathStyle = s3.flag("pathStyle", false),
                         preset = s3.str("preset"),
                         account = s3.str("account"),
                     )
@@ -198,11 +199,11 @@ data class BackupLocation(
                 } else {
                     FtpConfig(
                         host = ftp.str("host"),
-                        port = ftp["port"]?.jsonPrimitive?.intOrNull ?: FtpConfig().port,
+                        port = ftp.int("port", FtpConfig().port),
                         user = ftp.str("user"),
                         password = ftp.str("password"),
                         path = ftp.str("path"),
-                        secure = ftp["secure"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        secure = ftp.flag("secure", true),
                     )
                 },
                 sftp = sftp?.let {
@@ -409,15 +410,17 @@ data class LocationStatus(
         fun decodeMap(raw: String?): Map<String, LocationStatus> {
             if (raw.isNullOrBlank()) return emptyMap()
             val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyMap()
-            return root.mapValues { (_, v) ->
-                val o = v.jsonObject
-                LocationStatus(
-                    backupAtMs = o["b"]?.jsonPrimitive?.longOrNull ?: 0L,
-                    backupError = o["be"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    syncAtMs = o["s"]?.jsonPrimitive?.longOrNull ?: 0L,
-                    syncError = o["se"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            // A value of the wrong shape is skipped, not a crash while settings load.
+            return root.mapNotNull { (k, v) ->
+                val o = v as? JsonObject ?: return@mapNotNull null
+                fun prim(key: String) = o[key] as? JsonPrimitive
+                k to LocationStatus(
+                    backupAtMs = prim("b")?.longOrNull ?: 0L,
+                    backupError = prim("be")?.contentOrNull.orEmpty(),
+                    syncAtMs = prim("s")?.longOrNull ?: 0L,
+                    syncError = prim("se")?.contentOrNull.orEmpty(),
                 )
-            }
+            }.toMap()
         }
 
         fun encodeMap(map: Map<String, LocationStatus>): String = JsonObject(

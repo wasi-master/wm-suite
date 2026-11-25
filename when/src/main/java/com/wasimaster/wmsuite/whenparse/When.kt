@@ -116,6 +116,10 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
     var duration: Duration? = null
     var allDay = false
     var evening = false
+    /** The date was "tonight", not just an evening: an hour after midnight belongs to it. */
+    var tonight = false
+    /** "tonight at 1": the start is in the small hours after tonight's midnight. */
+    var late = false
     var partTime: LocalTime? = null
     var location: String? = null
     val reminders = ArrayList<Int>()
@@ -162,6 +166,12 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         val tok = t[i]
         if (tok.k in p.noon) return T(LocalTime.NOON, 1, true, true)
         if (tok.k in p.midnight) return T(LocalTime.MIDNIGHT, 1, true, true)
+        // "halb 8" is half an hour before 8, not after it; "halb eins" is 12:30.
+        if (p.code == "de" && tok.k == "halb") {
+            val next = number(i + 1)?.takeIf { it in 1..24 } ?: return null
+            val len = if (free(i + 2) && t[i + 2].k in p.hourWord) 3 else 2
+            return T(LocalTime.of(if (next == 1) 12 else next - 1, 30), len, true, next > 12)
+        }
         var len = 1
         var h: Int; var m = 0; var ap: Char? = null; var explicit = false
         val word = p.numbers[tok.k]
@@ -197,6 +207,9 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
 
     /** An hour with no am or pm, read the way people mean it: "at 3" in the afternoon, "at 8" in the morning. */
     fun guess(x: T): LocalTime {
+        // "tonight at 12" is midnight and "tonight at 1" one in the morning: tonight is after dark.
+        if (tonight && !x.meridiem && x.time.hour == 12) return x.time.withHour(0)
+        if (tonight && !x.meridiem && x.time.hour in 1..4) return x.time
         if (x.meridiem || x.time.hour >= 12) return x.time
         val h = x.time.hour
         return if (evening || h in 1..6) x.time.plusHours(12) else x.time
@@ -457,8 +470,10 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         val sep = phrase(mid, p.to).takeIf { it > 0 } ?: if (lead > 0) phrase(mid, p.and) else 0
         if (sep == 0) return false
         val b = time(mid + sep, bare = true) ?: return false
-        if (!a.explicit && !b.explicit && lead == 0) return false
         val after = mid + sep + b.len
+        // "Lunch 11-1", "9-5": two bare hours that cross noon are times; "3-5" stays a score.
+        val crossesNoon = a.time.hour in 7..11 && b.time.hour in 1..6 && !(free(after) && p.units.containsKey(t[after].k))
+        if (!a.explicit && !b.explicit && lead == 0 && !crossesNoon) return false
         // "du 5 au 8 décembre", "from 5 to 8 of December": days, not hours.
         val month = after + phrase(after, p.ofWord)
         if (free(month) && p.months.containsKey(t[month].k)) return false
@@ -490,6 +505,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         // "at 3 people": a number that is a count, not a time.
         if (!x.explicit && free(i + at + 1) && t[i + at + 1].k !in p.parts && p.units.containsKey(t[i + at + 1].k)) return false
         time = guess(x)
+        if (tonight && time!!.hour < 5) late = true
         mark(i, at + x.len, SpanKind.TIME)
         partAfter(i + at + x.len)
         return true
@@ -568,7 +584,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         endDate = null
         date = d.date
         d.alt?.let { alternatives += it }
-        if (d.evening) evening = true
+        if (d.evening) { evening = true; tonight = true }
         mark(i, on + d.len, SpanKind.DATE)
         // "Dec 5 to Dec 8"
         val after = i + on + d.len
@@ -634,7 +650,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         // A part of the day standing alone after the date words: "tomorrow morning".
         if (time == null && partTime == null) for (i in 0 until n) if (free(i) && i > 0 && used[i - 1]) partAfter(i)
         if (time == null) time = partTime
-        if (evening) time?.let { s ->
+        if (evening && !late) time?.let { s ->
             if (s.hour in 1..11) {
                 time = s.plusHours(12)
                 // "tonight from 8 to 10": the end comes along, or it was 14 hours long.
@@ -642,6 +658,8 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
             }
         }
         if (date != null && time == null && evening) time = LocalTime.of(20, 0)
+        // Tonight's small hours are the next day's, unless they are still ahead of a clock that is already past midnight.
+        if (late) date?.let { d -> if (!d.atTime(time!!).isAfter(now)) date = d.plusDays(1) }
         for (i in 0 until n) if (free(i)) locationAt(i)
 
         // A weekly rule with no date starts on its first day.

@@ -2,7 +2,30 @@ package com.wasimaster.wmkeyboard.core.tools.calendar
 
 import com.wasimaster.wmkeyboard.core.tools.CalendarSystems
 import java.util.Calendar
+import java.util.Date
+import java.util.GregorianCalendar
+import java.util.Locale
 import java.util.TimeZone
+
+/**
+ * A Gregorian calendar all the way back, as [CalendarSystems]' day numbers are. The default
+ * switches to Julian before 15 October 1582, so a date from then went in one calendar and came
+ * back in the other, ten or more days off; and a default locale can hand back a Buddhist or
+ * Japanese calendar whose YEAR is not the Gregorian year at all.
+ */
+internal fun gregorianCalendar(zone: TimeZone): GregorianCalendar =
+    GregorianCalendar(zone, Locale.ROOT).apply { gregorianChange = Date(Long.MIN_VALUE) }
+
+/** The year as [EventDate] counts it: 1 BC is year 0. */
+internal val Calendar.astronomicalYear: Int
+    get() = if (get(Calendar.ERA) == GregorianCalendar.BC) 1 - get(Calendar.YEAR) else get(Calendar.YEAR)
+
+/** Sets the date and time, a year of 0 or less being BC. Lenient, so a minute past the day rolls on. */
+internal fun Calendar.setAstronomical(year: Int, month0: Int, day: Int, hour: Int, minute: Int, second: Int) {
+    clear()
+    if (year <= 0) { set(Calendar.ERA, GregorianCalendar.BC); set(1 - year, month0, day, hour, minute, second) }
+    else set(year, month0, day, hour, minute, second)
+}
 
 /**
  * A calendar date, month 1-12. Arithmetic goes through Julian Day Numbers
@@ -35,9 +58,9 @@ data class EventDate(val year: Int, val month: Int, val day: Int) : Comparable<E
         fun ofJdn(jdn: Long): EventDate = CalendarSystems.jdnToGregorian(jdn).let { EventDate(it.year, it.month, it.day) }
 
         /** The date [millis] falls on in [zone]. */
-        fun of(millis: Long, zone: TimeZone): EventDate = Calendar.getInstance(zone).let {
+        fun of(millis: Long, zone: TimeZone): EventDate = gregorianCalendar(zone).let {
             it.timeInMillis = millis
-            EventDate(it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH))
+            EventDate(it.astronomicalYear, it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH))
         }
     }
 }

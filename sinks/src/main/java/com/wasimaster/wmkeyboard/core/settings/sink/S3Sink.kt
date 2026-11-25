@@ -178,7 +178,8 @@ class S3Sink(private val config: S3Config) : BackupSink {
                 val page = S3Listing.parse(xml)
                 for (item in page.keys) {
                     val name = item.key.substringAfterLast('/')
-                    if (!AutoBackupNaming.isListed(name)) continue
+                    // The listing is recursive: a key in a folder under the prefix is not ours to rotate.
+                    if (item.key != keyFor(name) || !AutoBackupNaming.isListed(name)) continue
                     out += SinkEntry(
                         id = item.key,
                         name = name,

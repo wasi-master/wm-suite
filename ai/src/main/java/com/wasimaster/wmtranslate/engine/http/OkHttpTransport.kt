@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import com.wasimaster.wmtranslate.engine.ai.StreamFailure
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
@@ -16,6 +17,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSource
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -53,9 +55,24 @@ class OkHttpTransport(
         return builder.build() to (body?.contentLength()?.coerceAtLeast(0) ?: 0L)
     }
 
+    /**
+     * [HttpRequest.timeoutMs] caps the whole of a [send], from connecting to the last byte of
+     * the body, so a server that trickles or stalls cannot hold the caller forever. Before, the
+     * default 20 s meant "no cap at all", only the 60 s read timeout between bytes.
+     */
     private fun clientFor(request: HttpRequest): OkHttpClient =
-        if (request.timeoutMs == DEFAULT_TIMEOUT) client
-        else client.newBuilder().callTimeout(request.timeoutMs, TimeUnit.MILLISECONDS).build()
+        client.newBuilder().callTimeout(request.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS).build()
+
+    /**
+     * For [lines], [HttpRequest.timeoutMs] is how long the stream may go quiet: the wait for the
+     * first line (a local model loading) and the gap between any two. A long answer that keeps
+     * arriving is never cut off, as it was when this was a total cap.
+     */
+    private fun streamClientFor(request: HttpRequest): OkHttpClient =
+        client.newBuilder()
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .readTimeout(request.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .build()
 
     override suspend fun send(request: HttpRequest): HttpResponse = withContext(Dispatchers.IO) {
         val (okRequest, sent) = build(request)
@@ -77,7 +94,7 @@ class OkHttpTransport(
 
     override fun lines(request: HttpRequest): Flow<String> = callbackFlow {
         val (okRequest, sent) = build(request)
-        val call = clientFor(request).newCall(okRequest)
+        val call = streamClientFor(request).newCall(okRequest)
         val started = System.currentTimeMillis()
         val logged = observer?.opened(request.tag, request.method, okRequest.url.host)
         // Read on its own coroutine, so a collector that goes away cancels the call and the
@@ -93,7 +110,7 @@ class OkHttpTransport(
                     }
                     val source = response.body.source()
                     while (true) {
-                        val line = source.readUtf8Line() ?: break
+                        val line = source.readLineCapped(MAX_LINE_BYTES) ?: break
                         received += line.length + 1
                         send(line)
                     }
@@ -120,10 +137,31 @@ class OkHttpTransport(
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
-        private const val DEFAULT_TIMEOUT = 20_000L
+
+        /**
+         * The longest line [lines] will hold. An event of a streamed answer is a few hundred
+         * bytes; a server sending one endless line would otherwise fill the memory.
+         */
+        internal const val MAX_LINE_BYTES = 4L * 1024 * 1024
 
         fun retryAfter(response: Response): Long? = Http.retryAfterMs(response.header("Retry-After"))
     }
+}
+
+/**
+ * [BufferedSource.readUtf8Line] with a ceiling: a line, without its `\n` or `\r\n`, or null at
+ * the end. A line longer than [limit] bytes fails with [StreamFailure] rather than being read.
+ */
+internal fun BufferedSource.readLineCapped(limit: Long): String? {
+    val newline = indexOf('\n'.code.toByte(), 0, limit + 1)
+    val line = if (newline == -1L) {
+        if (request(limit + 1)) throw StreamFailure("The service sent a line longer than ${limit / (1024 * 1024)} MB")
+        if (exhausted()) return null
+        readUtf8()
+    } else {
+        readUtf8(newline).also { skip(1) }
+    }
+    return line.removeSuffix("\r")
 }
 
 /** Throws [HttpException] for anything outside 2xx, with the service's message. */

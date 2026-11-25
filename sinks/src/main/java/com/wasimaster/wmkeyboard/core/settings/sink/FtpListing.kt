@@ -138,12 +138,12 @@ object FtpListing {
             if (yearOrTime.contains(':')) {
                 calendar.timeInMillis = nowMs
                 val thisYear = calendar.get(Calendar.YEAR)
-                val parsed = SimpleDateFormat("MMM d yyyy HH:mm", Locale.US)
+                val format = SimpleDateFormat("MMM d yyyy HH:mm", Locale.US)
                     .apply { timeZone = TimeZone.getTimeZone("UTC") }
-                    .parse("$month $day $thisYear $yearOrTime")
-                    ?.time
-                    ?: return 0L
-                if (parsed > nowMs + DAY_MS) parsed - YEAR_MS else parsed
+                fun inYear(year: Int) = format.parse("$month $day $year $yearOrTime")?.time
+                val parsed = inYear(thisYear) ?: return 0L
+                // Last year's date, read again: taking 365 days off was a day out across a 29 February.
+                if (parsed > nowMs + DAY_MS) inYear(thisYear - 1) ?: 0L else parsed
             } else {
                 SimpleDateFormat("MMM d yyyy", Locale.US)
                     .apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -157,7 +157,6 @@ object FtpListing {
     private val DOS_DATE = Regex("""\d{1,2}-\d{1,2}-\d{2,4}""")
 
     private const val DAY_MS = 24L * 60 * 60 * 1000
-    private const val YEAR_MS = 365L * DAY_MS
 
     /**
      * The host and port out of a `227 Entering Passive Mode (h1,h2,h3,h4,p1,p2)`.

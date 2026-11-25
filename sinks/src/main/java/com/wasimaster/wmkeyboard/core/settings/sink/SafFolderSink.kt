@@ -222,8 +222,14 @@ class SafFolderSink(
      */
     private fun copyInto(part: Uri, name: String, mimeType: String): Uri {
         val target = create(name, mimeType)
-        resolver.requireInputStream(part).use { input ->
-            resolver.requireOutputStream(target).use { input.copyTo(it) }
+        try {
+            resolver.requireInputStream(part).use { input ->
+                resolver.requireOutputStream(target).use { input.copyTo(it) }
+            }
+        } catch (failure: Throwable) {
+            // Half a copy under the real name would list as the newest backup.
+            deleteQuietly(target)
+            throw failure
         }
         deleteQuietly(part)
         return target

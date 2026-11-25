@@ -74,6 +74,12 @@ private class TvFocusNode(
         }
     }
 
+    // The count restarts from zero with the next attach, so the ring must too: a row
+    // recycled by a lazy list while focused came back drawn as focused.
+    override fun onDetach() {
+        focused = false
+    }
+
     override fun ContentDrawScope.draw() {
         drawContent()
         if (!focused) return

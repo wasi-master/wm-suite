@@ -7,14 +7,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -180,7 +178,6 @@ public fun SliderEntryDialog(
     val low = entry.lowest?.let(display).orEmpty()
     val high = entry.highest?.let(display).orEmpty()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     val enter = { if (value != null) onEnter(value) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -212,7 +209,9 @@ public fun SliderEntryDialog(
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(onDone = { enter() }),
-                modifier = Modifier.focusRequester(focus),
+                // Not a LaunchedEffect out here: the field lives in the dialog's
+                // own window, which may not have attached when the effect runs (#237).
+                modifier = Modifier.focusOncePlaced(focus),
             )
         },
         confirmButton = {

@@ -73,7 +73,8 @@ class XdrReader(private val buf: ByteArray, private var at: Int = 0) {
     fun bool(): Boolean = int() != 0
 
     fun fixed(length: Int): ByteArray {
-        if (length < 0 || at + length > buf.size) throw EOFException("xdr: short")
+        // Subtracted, not added: a length near Int.MAX_VALUE wrapped at + length negative.
+        if (length < 0 || length > buf.size - at) throw EOFException("xdr: short")
         val v = buf.copyOfRange(at, at + length)
         at += length + XdrWriter.pad(length)
         return v

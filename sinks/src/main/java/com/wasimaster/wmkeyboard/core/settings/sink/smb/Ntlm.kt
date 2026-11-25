@@ -53,7 +53,8 @@ internal class Ntlm(
         val serverChallenge = challenge.slice(24, 8)
         val targetInfoLen = challenge.u16(40)
         val targetInfoOff = challenge.u32(44).toInt()
-        val targetInfo = if (targetInfoLen > 0 && targetInfoOff + targetInfoLen <= challenge.size) {
+        // An offset with the top bit set is negative here, and offset + length can wrap.
+        val targetInfo = if (targetInfoLen > 0 && targetInfoOff in 0..challenge.size - targetInfoLen) {
             challenge.slice(targetInfoOff, targetInfoLen)
         } else {
             ByteArray(0)

@@ -79,6 +79,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -385,7 +391,7 @@ public fun SettingsGroup(
             // Reduced motion has no still version of a reveal, so the body
             // is or is not there — the switch [ExpandableCard] already reads,
             // from the same place.
-            LocalSharedTransition.current == null -> if (open) cards()
+            (LocalSharedTransition.current == null || LocalReduceMotion.current) -> if (open) cards()
             else -> AnimatedVisibility(
                 visible = open,
                 enter = expandVertically() + fadeIn(),
@@ -462,6 +468,8 @@ private fun FoldHeader(
         modifier = Modifier
             .fillMaxWidth()
             .settingLinkHold(hold)
+            // TalkBack says "expanded" or "collapsed", as it does for any fold.
+            .semantics { if (open) collapse { onToggle(); true } else expand { onToggle(); true } }
             .clickable(onClick = onToggle)
             .then(GroupHeadingPadding),
     ) {
@@ -603,12 +611,15 @@ public fun ExpandableCard(
                 title = title,
                 subtitle = subtitle,
                 trailing = { ExpandChevron(expanded) },
+                modifier = Modifier.semantics {
+                    if (expanded) collapse { expanded = false; true } else expand { expanded = true; true }
+                },
                 onClick = { expanded = !expanded },
             )
             // Reduced motion has no still version of a reveal, so the body
             // simply is or is not there — the same switch the shared elements
             // use, read from the same place.
-            if (LocalSharedTransition.current == null) {
+            if ((LocalSharedTransition.current == null || LocalReduceMotion.current)) {
                 if (expanded) Column(modifier = Modifier.padding(bottom = 8.dp), content = content)
             } else {
                 AnimatedVisibility(visible = expanded) {
@@ -628,7 +639,7 @@ public fun ExpandableCard(
 @Composable
 public fun ExpandChevron(expanded: Boolean) {
     val target = if (expanded) 180f else 0f
-    val angle = if (LocalSharedTransition.current == null) {
+    val angle = if ((LocalSharedTransition.current == null || LocalReduceMotion.current)) {
         target
     } else {
         animateFloatAsState(target, label = "expandChevron").value
@@ -1140,9 +1151,11 @@ public fun ToggleSetting(
                         onCheckedChange = change,
                         enabled = enabled,
                         // The same switch the row that opened this screen was
-                        // showing, when the caller says so.
-                        modifier = if (switchKey == null) Modifier
-                        else Modifier.wmSharedElement(switchKey),
+                        // showing, when the caller says so. Named, because the
+                        // row's text is a node of its own and TalkBack read the
+                        // switch as an unlabelled "Off, switch".
+                        modifier = (if (switchKey == null) Modifier else Modifier.wmSharedElement(switchKey))
+                            .semantics { contentDescription = title },
                     )
                 }
             },
@@ -1191,7 +1204,7 @@ public fun ToggleNavRow(
                     Switch(
                         checked = checked,
                         onCheckedChange = onChange,
-                        modifier = Modifier.wmSharedElement(takeOffKey("switch", route)),
+                        modifier = Modifier.wmSharedElement(takeOffKey("switch", route)).semantics { contentDescription = name },
                     )
                     Spacer(Modifier.width(4.dp))
                     Icon(
@@ -1590,10 +1603,10 @@ public fun StepperSetting(
     default: Int? = null,
     onChange: (Int) -> Unit,
 ) {
-    // A stored value off the ladder falls back to the first step. The repository
-    // clamps every write onto it, so this is a guard against a hand-edited
-    // preference rather than a path the settings screen can take.
-    val index = range.indexOf(value).coerceAtLeast(0)
+    // A stored value off the ladder (hand-edited, or from a build with other
+    // steps) is shown as it is, and the buttons go to the steps either side of
+    // it. It used to show the first step, and "+" could then lower the value.
+    val (down, up) = stepNeighbours(value, range)
     // One step of the ladder, which is exactly what a tick means.
     val haptics = rememberSettingsHaptics()
     val step: (Int) -> Unit = { next ->
@@ -1630,8 +1643,8 @@ public fun StepperSetting(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
-                    onClick = { step(range[index - 1]) },
-                    enabled = index > 0,
+                    onClick = { down?.let(step) },
+                    enabled = down != null,
                 ) {
                     Icon(
                         Icons.Outlined.Remove,
@@ -1642,15 +1655,15 @@ public fun StepperSetting(
                     )
                 }
                 Text(
-                    display(range.getOrElse(index) { value }),
+                    display(value),
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = 88.dp),
                 )
                 IconButton(
-                    onClick = { step(range[index + 1]) },
-                    enabled = index < range.lastIndex,
+                    onClick = { up?.let(step) },
+                    enabled = up != null,
                 ) {
                     Icon(
                         Icons.Outlined.Add,
@@ -2061,6 +2074,12 @@ public fun <T> ChoiceSheet(
                         { ChoiceSheetGlyph(vector) }
                     },
                     trailing = { RadioButton(selected = option == selected, onClick = null) },
+                    // A RadioButton with no onClick says nothing, so the row says
+                    // which option is the chosen one.
+                    modifier = Modifier.semantics {
+                        this.selected = option == selected
+                        role = Role.RadioButton
+                    },
                     onClick = {
                         onPick(option)
                         onDismiss()
@@ -2286,4 +2305,15 @@ public fun <T> MultiChoiceSetting(
             }
         }
     }
+}
+
+/**
+ * The steps a stepper's "−" and "+" go to from [value]: its neighbours on
+ * [range], or for a value not on it the nearest steps below and above (the
+ * ladder runs low to high), null at either end.
+ */
+internal fun stepNeighbours(value: Int, range: List<Int>): Pair<Int?, Int?> {
+    val at = range.indexOf(value)
+    if (at >= 0) return range.getOrNull(at - 1) to range.getOrNull(at + 1)
+    return range.lastOrNull { it < value } to range.firstOrNull { it > value }
 }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
@@ -19,6 +20,13 @@ import kotlinx.coroutines.flow.conflate
  * than a frame.
  */
 private const val SLIDER_WRITE_INTERVAL_MS = 40L
+
+/**
+ * How long after a release the thumb waits for the store's answer before it
+ * goes back to the stored value: well past a settings write's round trip, so
+ * an answer on its way is never overtaken.
+ */
+private const val SLIDER_SETTLE_MS = 1_000L
 
 /**
  * The live position of a slider that edits a stored setting, held locally so
@@ -96,6 +104,17 @@ fun rememberLiveSlider(
     state.commit = onChange
     state.preview = preview
     LaunchedEffect(value) { state.adopt(value) }
+    // A release the store answers with the value it already had (a stepped
+    // setting snapping back to the same step, a write it refused) changes
+    // nothing that re-runs the effect above, and the thumb and readout stayed
+    // where the finger let go. Once the answer has had time to land, the
+    // stored value wins.
+    val stored by rememberUpdatedState(value)
+    LaunchedEffect(state, state.dragging) {
+        if (state.dragging || state.value == stored) return@LaunchedEffect
+        delay(SLIDER_SETTLE_MS)
+        state.adopt(stored)
+    }
     if (live) {
         LaunchedEffect(state) {
             snapshotFlow { state.value }

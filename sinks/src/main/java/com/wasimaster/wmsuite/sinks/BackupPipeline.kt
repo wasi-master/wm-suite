@@ -1,12 +1,16 @@
 package com.wasimaster.wmsuite.sinks
 
+import com.wasimaster.wmkeyboard.core.settings.sink.AutoBackupNaming
 import com.wasimaster.wmkeyboard.core.settings.sink.BackupSink
 import com.wasimaster.wmkeyboard.core.settings.sink.BackupSinkException
 import com.wasimaster.wmkeyboard.core.settings.sink.SinkEntry
 import com.wasimaster.wmkeyboard.core.settings.sink.SinkError
 import com.wasimaster.wmsuite.sinks.net.runCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * One backup to one destination, in the only order that is safe: check the
@@ -23,6 +27,12 @@ public class BackupPipeline(
     private val extension: String,
     private val mimeType: String = "application/octet-stream",
 ) {
+    init {
+        // Sinks list only the names AutoBackupNaming knows, so without this a folder sink
+        // listed none of these files and rotation never deleted one.
+        AutoBackupNaming.registerFiles(prefix, extension)
+    }
+
     /** What a successful run left behind. */
     public data class Outcome(val written: SinkEntry, val deleted: Int, val deleteFailures: Int)
 
@@ -40,6 +50,18 @@ public class BackupPipeline(
         verify: (ByteArray) -> Boolean = { true },
     ): Result<Outcome> = runCancellable {
         require(keep >= 1) { "A rotation that keeps nothing is a delete." }
+        // One run per destination at a time: two runs overlapping (the scheduled job and
+        // "Back up now") each spared only its own new copy, and with keep = 1 deleted the other's.
+        locks.getOrPut(sink.id) { Mutex() }.withLock { runLocked(sink, payload, stamp, keep, verify) }
+    }
+
+    private suspend fun runLocked(
+        sink: BackupSink,
+        payload: ByteArray,
+        stamp: String,
+        keep: Int,
+        verify: (ByteArray) -> Boolean,
+    ): Outcome {
         sink.readiness().getOrThrow()
         val entry = sink.write(prefix + stamp + extension, mimeType) { it.write(payload) }.getOrThrow()
         val readBack = sink.read(entry).getOrThrow().use { it.readBytes() }
@@ -56,7 +78,7 @@ public class BackupPipeline(
         for (old in doomed(all, keep, entry)) {
             if (sink.delete(old).isSuccess) deleted++ else failures++
         }
-        Outcome(entry, deleted, failures)
+        return Outcome(entry, deleted, failures)
     }
 
     /**
@@ -67,9 +89,15 @@ public class BackupPipeline(
         entries.asSequence()
             .filter { it.name.startsWith(prefix) && it.name.endsWith(extension) }
             .filter { fresh == null || it.id != fresh.id }
-            .sortedByDescending { it.modifiedAtMs }
+            // The name breaks ties: a provider that reports no time gives every copy 0, and the
+            // stamp in the name still sorts them.
+            .sortedWith(compareByDescending<SinkEntry> { it.modifiedAtMs }.thenByDescending { it.name })
             .drop((keep - if (fresh == null) 0 else 1).coerceAtLeast(0))
             .toList()
 
     private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+    private companion object {
+        val locks = ConcurrentHashMap<String, Mutex>()
+    }
 }

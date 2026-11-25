@@ -274,7 +274,7 @@ public fun DepthRevealNotice(reveal: DepthReveal) {
         }
     }
     // Reduced motion has no still version of a reveal: the card is or is not there.
-    if (LocalSharedTransition.current == null) {
+    if ((LocalSharedTransition.current == null || LocalReduceMotion.current)) {
         if (showing) card()
     } else {
         AnimatedVisibility(

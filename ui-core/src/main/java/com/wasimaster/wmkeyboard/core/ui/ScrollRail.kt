@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -565,7 +566,10 @@ private fun BoxScope.ScrollRailTrack(
     ) {
         val content = state.scroll.totalPx
         if (content <= 0f || size.height <= 0f) return@Canvas
-        val x = size.width - RailInset.toPx() - (thumbWidth.toPx() / 2f)
+        // At the outer edge, which in right-to-left is the left: the canvas sits at the end
+        // of the box either way, but draws in its own unmirrored coordinates.
+        val inset = RailInset.toPx() + (thumbWidth.toPx() / 2f)
+        val x = if (layoutDirection == LayoutDirection.Rtl) inset else size.width - inset
         val trackWidth = RailWidth.toPx()
         val gap = SegmentGap.toPx()
         val scrolled = state.scroll.offsetPx

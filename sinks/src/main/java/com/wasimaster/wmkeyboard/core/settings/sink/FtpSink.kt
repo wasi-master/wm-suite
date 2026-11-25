@@ -15,6 +15,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.internal.tls.OkHostnameVerifier
 
 /**
  * A [BackupSink] over FTP, with TLS unless the user turns it off.
@@ -172,6 +173,9 @@ class FtpSink(private val config: FtpConfig) : BackupSink {
             val secure = factory.createSocket(control, config.host, config.port, false) as SSLSocket
             secure.useClientMode = true
             secure.startHandshake()
+            // SSLSocket checks the chain, never the name: any certificate any CA signed for
+            // any domain passed, and with it the password and the file.
+            verifyHost(secure)
             reader = secure.inputStream.bufferedReader()
             writer = secure.outputStream
             // Protect the data channel too. Without these two the file itself
@@ -260,7 +264,9 @@ class FtpSink(private val config: FtpConfig) : BackupSink {
                 ?.takeIf { codeOf(it) == 229 }
                 ?.let(FtpListing::parseEpsv)
                 ?.let { config.host to it }
-                ?: FtpListing.parsePasv(command("PASV"))
+                // Only PASV's port, as curl does: its address is the server's own idea of
+                // itself, private behind NAT, and a hostile server's could be anywhere.
+                ?: FtpListing.parsePasv(command("PASV"))?.let { config.host to it.second }
                 ?: throw BackupSinkException(SinkError.IO)
 
             val plain = try {
@@ -276,7 +282,15 @@ class FtpSink(private val config: FtpConfig) : BackupSink {
                 .apply {
                     useClientMode = true
                     startHandshake()
+                    verifyHost(this)
                 }
+        }
+
+        private fun verifyHost(secure: SSLSocket) {
+            if (!OkHostnameVerifier.verify(config.host, secure.session)) {
+                runCatching { secure.close() }
+                throw BackupSinkException(SinkError.UNSAFE, javax.net.ssl.SSLPeerUnverifiedException("certificate is not for ${config.host}"))
+            }
         }
 
         fun command(request: String): String {

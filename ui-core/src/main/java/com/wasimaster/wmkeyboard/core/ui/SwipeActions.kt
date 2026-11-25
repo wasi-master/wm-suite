@@ -182,9 +182,12 @@ fun SwipeActionsRow(
     val currentFullSwipe by rememberUpdatedState(fullSwipe)
     val openPx = with(density) { (slotWidth * actions.size + SwipeEndPadding).toPx() }
     var armed by remember { mutableStateOf(false) }
+    // Read when a settle runs: the owner watcher and the tap-to-close layer are
+    // started once and would otherwise keep the Reduce motion of their first frame.
+    val still by rememberUpdatedState(reduceMotion)
 
     suspend fun settle(to: Float) {
-        if (reduceMotion) reveal.snapTo(to) else reveal.animateTo(to, SwipeSettle)
+        if (still) reveal.snapTo(to) else reveal.animateTo(to, SwipeSettle)
     }
     fun close() {
         if (OpenSwipeRow.owner === token) OpenSwipeRow.owner = null

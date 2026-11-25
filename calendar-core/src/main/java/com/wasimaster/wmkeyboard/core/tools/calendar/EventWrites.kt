@@ -8,13 +8,12 @@ import java.util.TimeZone
 object EventTimes {
 
     /** [date] at [minute] past midnight in [zone], as epoch millis. */
-    fun millis(date: EventDate, minute: Int, zone: TimeZone): Long = Calendar.getInstance(zone).apply {
-        clear()
-        set(date.year, date.month - 1, date.day, minute / 60, minute % 60, 0)
+    fun millis(date: EventDate, minute: Int, zone: TimeZone): Long = gregorianCalendar(zone).apply {
+        setAstronomical(date.year, date.month - 1, date.day, minute / 60, minute % 60, 0)
     }.timeInMillis
 
     /** Minutes past midnight [millis] is at in [zone]. */
-    fun minuteOfDay(millis: Long, zone: TimeZone): Int = Calendar.getInstance(zone).let {
+    fun minuteOfDay(millis: Long, zone: TimeZone): Int = gregorianCalendar(zone).let {
         it.timeInMillis = millis
         it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
     }
