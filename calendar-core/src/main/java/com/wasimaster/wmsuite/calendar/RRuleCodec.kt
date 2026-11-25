@@ -1,5 +1,6 @@
 package com.wasimaster.wmsuite.calendar
 
+import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -135,10 +136,15 @@ object RRuleCodec {
 
     fun parseUntil(value: String): Until {
         val v = value.trim().uppercase(Locale.ROOT)
-        return when {
-            v.length == 8 -> Until.OnDate(LocalDate.parse(v, DATE))
-            v.endsWith("Z") -> Until.AtInstant(LocalDateTime.parse(v.dropLast(1), DATE_TIME).toInstant(ZoneOffset.UTC))
-            else -> Until.Floating(LocalDateTime.parse(v, DATE_TIME))
+        // A bad date is a bad rule: the same IllegalArgumentException as every other part.
+        return try {
+            when {
+                v.length == 8 -> Until.OnDate(LocalDate.parse(v, DATE))
+                v.endsWith("Z") -> Until.AtInstant(LocalDateTime.parse(v.dropLast(1), DATE_TIME).toInstant(ZoneOffset.UTC))
+                else -> Until.Floating(LocalDateTime.parse(v, DATE_TIME))
+            }
+        } catch (e: DateTimeException) {
+            throw IllegalArgumentException("Bad UNTIL: $value", e)
         }
     }
 

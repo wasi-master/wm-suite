@@ -35,9 +35,16 @@ object EventTimes {
         val m = DURATION.matchEntire(text?.trim()?.uppercase(Locale.ROOT).orEmpty()) ?: return null
         val (sign, w, d, h, mi, s) = m.destructured
         if (listOf(w, d, h, mi, s).all { it.isEmpty() }) return null
-        val seconds = (w.toLongOrNull() ?: 0) * 7 * 86_400 + (d.toLongOrNull() ?: 0) * 86_400 +
-            (h.toLongOrNull() ?: 0) * 3_600 + (mi.toLongOrNull() ?: 0) * 60 + (s.toLongOrNull() ?: 0)
-        return seconds * 1000L * if (sign == "-") -1 else 1
+        // Too many digits for a Long, or a sum past one, is no length: not zero, and not wrapped negative.
+        return try {
+            fun part(text: String, unit: Long): Long = if (text.isEmpty()) 0 else Math.multiplyExact(text.toLong(), unit)
+            val seconds = listOf(part(w, 7 * 86_400L), part(d, 86_400L), part(h, 3_600L), part(mi, 60L), part(s, 1L)).reduce(Math::addExact)
+            Math.multiplyExact(seconds, 1000L) * if (sign == "-") -1 else 1
+        } catch (e: ArithmeticException) {
+            null
+        } catch (e: NumberFormatException) {
+            null
+        }
     }
 
     private val DURATION = Regex("""([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?""")

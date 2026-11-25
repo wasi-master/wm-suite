@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.tools.calendar
 
+import com.wasimaster.wmkeyboard.core.tools.CalendarSystems
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -130,7 +131,7 @@ object RRule {
      */
     @Suppress("detekt.CyclomaticComplexMethod", "detekt.ReturnCount")
     fun decode(rule: String?, start: EventDate, zone: TimeZone): Recurrence? {
-        val text = rule?.trim()?.removePrefix("RRULE:")?.trim().orEmpty()
+        val text = rule?.let(::body).orEmpty()
         if (text.isEmpty()) return null
         val custom = Recurrence(Frequency.DAILY, custom = text)
         val map = LinkedHashMap<String, String>()
@@ -138,12 +139,13 @@ object RRule {
             if (part.isBlank()) continue
             val eq = part.indexOf('=')
             if (eq <= 0) return custom
-            map[part.substring(0, eq).trim().uppercase(Locale.ROOT)] = part.substring(eq + 1).trim().uppercase(Locale.ROOT)
+            // A part said twice is not a rule RFC 5545 allows; keeping either one would change it.
+            if (map.put(part.substring(0, eq).trim().uppercase(Locale.ROOT), part.substring(eq + 1).trim().uppercase(Locale.ROOT)) != null) return custom
         }
         val frequency = runCatching { Frequency.valueOf(map.remove("FREQ").orEmpty()) }.getOrNull() ?: return custom
         val interval = map.remove("INTERVAL")?.let { it.toIntOrNull() ?: return custom } ?: 1
         if (interval < 1) return custom
-        map.remove("WKST")
+        val wkst = map.remove("WKST")
         val end: RepeatEnd = when {
             map.containsKey("COUNT") && map.containsKey("UNTIL") -> return custom
             map.containsKey("COUNT") -> RepeatEnd.Count(map.remove("COUNT")!!.toIntOrNull()?.takeIf { it > 0 } ?: return custom)
@@ -172,6 +174,12 @@ object RRule {
                         bits = bits or Recurrence.bit(i)
                     }
                     bits
+                }
+                // Once weeks are skipped, the week start decides which days share a week. This model
+                // always writes Monday's, so a start that splits the chosen days differently stays verbatim.
+                if (wkst != null && interval > 1) {
+                    val firstDay = DAY_CODES.indexOf(wkst).takeIf { it >= 0 }?.let { (it + 6) % 7 } ?: return custom
+                    if ((0 until 7).filter { Recurrence.has(days, it) }.map { (it + 6) % 7 >= firstDay }.distinct().size > 1) return custom
                 }
                 Recurrence(Frequency.WEEKLY, interval, weekdays = days, end = end)
             }
@@ -227,7 +235,11 @@ object RRule {
             .joinToString(";")
 
     private fun parts(rule: String): List<String> =
-        rule.trim().removePrefix("RRULE:").split(';').map { it.trim() }.filter { it.isNotEmpty() }
+        body(rule).split(';').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** [rule] without its `RRULE:` prefix, which may come in any case. */
+    private fun body(rule: String): String =
+        rule.trim().let { if (it.startsWith("RRULE:", ignoreCase = true)) it.substring(6) else it }.trim()
 
     /** "2TU", "-1FR", or "TU" with BYSETPOS=2. Only one weekday. */
     private fun nthOf(byDay: String, bySetPos: String?): NthWeekday? {
@@ -252,6 +264,9 @@ object RRule {
     private fun untilDate(text: String, zone: TimeZone): EventDate? {
         val m = Regex("""(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?""").matchEntire(text) ?: return null
         val (y, mo, d, h, mi, s, z) = m.destructured
+        // "20261340" is no day; a lenient Calendar would roll it into the next year.
+        if (mo.toInt() !in 1..12 || d.toInt() !in 1..CalendarSystems.gregorianMonthLength(y.toInt(), mo.toInt())) return null
+        if (h.isNotEmpty() && (h.toInt() > 23 || mi.toInt() > 59 || s.toInt() > 60)) return null
         if (h.isEmpty()) return EventDate(y.toInt(), mo.toInt(), d.toInt())
         val cal = Calendar.getInstance(if (z.isNotEmpty()) EventDraft.UTC else zone).apply {
             clear()

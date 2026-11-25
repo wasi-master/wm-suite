@@ -65,9 +65,11 @@ internal data class Tok(val text: String, val start: Int, val end: Int) {
 
 /** Reads text into an event, by the words of [PACKS]. Deterministic: same text, same clock, same answer. */
 object When {
+    // The number alternative never gives digits back: a shorter run is followed by a digit, which
+    // the lookahead refuses anyway, and trying every length made a long run of digits crawl.
     private val TOKEN = Regex(
         "\\d{4}-\\d{2}-\\d{2}" + "|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?" + "|\\d{1,2}[:.h]\\d{2}(?:\\s?[ap]\\.?m\\.?)?" +
-            "|\\d+(?:st|nd|rd|th|er|e|\\.)?(?:[ap]\\.?m\\.?|h|hrs?|mins?|m|d|w)?(?![\\p{L}\\d])" + "|\\p{L}[\\p{L}\\p{M}'’.-]*" + "|@|[-–,&]",
+            "|\\d++(?:st|nd|rd|th|er|e|\\.)?(?:[ap]\\.?m\\.?|h|hrs?|mins?|m|d|w)?(?![\\p{L}\\d])" + "|\\p{L}[\\p{L}\\p{M}'’.-]*" + "|@|[-–,&]",
         RegexOption.IGNORE_CASE,
     )
 
@@ -202,9 +204,13 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
     fun year(i: Int): Int? = if (free(i)) t[i].num?.takeIf { it in 1900..2200 } else null
 
     fun ofDate(y: Int?, mo: Int, d: Int): LocalDate? {
-        val yy = y ?: today.year
-        val r = runCatching { LocalDate.of(yy, mo, d) }.getOrNull() ?: return null
-        return if (y == null && r.isBefore(today)) runCatching { LocalDate.of(yy + 1, mo, d) }.getOrNull() else r
+        if (y != null) return runCatching { LocalDate.of(y, mo, d) }.getOrNull()
+        // No year: the next time the day comes round, which for 29 February can be up to 8 years off.
+        for (yy in today.year..today.year + 8) {
+            val r = runCatching { LocalDate.of(yy, mo, d) }.getOrNull() ?: continue
+            if (!r.isBefore(today)) return r
+        }
+        return null
     }
 
     data class D(val date: LocalDate, val len: Int, val alt: LocalDate? = null, val evening: Boolean = false)
@@ -253,7 +259,9 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
             val num = number(i + inn)
             val unit = if (num != null && free(i + inn + 1)) p.units[t[i + inn + 1].k] else null
             if (num != null && unit != null && unit != Unit.MINUTE && unit != Unit.HOUR) {
-                return D(when (unit) { Unit.DAY -> today.plusDays(num.toLong()); Unit.WEEK -> today.plusWeeks(num.toLong()); Unit.MONTH -> today.plusMonths(num.toLong()); else -> today.plusYears(num.toLong()) }, inn + 2)
+                // "in 999999999 years" is past what LocalDate holds: not a date, then.
+                runCatching { when (unit) { Unit.DAY -> today.plusDays(num.toLong()); Unit.WEEK -> today.plusWeeks(num.toLong()); Unit.MONTH -> today.plusMonths(num.toLong()); else -> today.plusYears(num.toLong()) } }
+                    .getOrNull()?.let { return D(it, inn + 2) }
             }
         }
         // "December 5th 2026", "Dec 5", "5 December", "5th of December", "5. Dezember", "5 de diciembre"
@@ -269,8 +277,8 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
             }
         }
         // "the 5th"
-        if (tk == "the" && free(i + 1) && Regex("^\\d{1,2}(st|nd|rd|th)$").matches(t[i + 1].k)) {
-            val d = dayNum(i + 1)!!
+        // "the 32nd" fits the pattern but is no day: dayNum is null and it stays text.
+        if (tk == "the" && free(i + 1) && Regex("^\\d{1,2}(st|nd|rd|th)$").matches(t[i + 1].k)) dayNum(i + 1)?.let { d ->
             var c = today.withDayOfMonth(1)
             repeat(13) {
                 val x = runCatching { c.withDayOfMonth(d) }.getOrNull()
@@ -292,11 +300,12 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
             val num = number(j)
             val unit = if (num != null && free(j + 1)) p.units[t[j + 1].k] else compact(j)?.second
             val amount = if (unit != null && num != null && free(j + 1) && p.units.containsKey(t[j + 1].k)) num else compact(j)?.first ?: num
-            if (amount != null && unit != null) {
+            // A month or a year has no fixed length in minutes; such a reminder is not read.
+            if (amount != null && unit != null && unit in setOf(Unit.MINUTE, Unit.HOUR, Unit.DAY, Unit.WEEK)) {
                 val len = (if (compact(j) != null) 1 else 2)
                 var end = j + len
                 end += phrase(end, p.before)
-                reminders += minutes(amount, unit)
+                reminders += reminderMinutes(amount, unit)
                 mark(i, end - i, SpanKind.REMINDER)
                 return true
             }
@@ -310,7 +319,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
             val len = if (c != null) 1 else 2
             val after = phrase(i + len, p.before) + phrase(i + len, p.remind)
             if (after > 0) {
-                reminders += minutes(num, unit)
+                reminders += reminderMinutes(num, unit)
                 mark(i, len + after, SpanKind.REMINDER)
                 return true
             }
@@ -318,14 +327,17 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         return false
     }
 
-    fun minutes(n: Int, u: Unit) = when (u) { Unit.MINUTE -> n; Unit.HOUR -> n * 60; Unit.DAY -> n * 1440; Unit.WEEK -> n * 10080; else -> n }
+    /** In Long: "for 2147483647 hours" overflowed an Int into a negative length. */
+    fun minutes(n: Int, u: Unit): Long = n.toLong() * when (u) { Unit.MINUTE -> 1; Unit.HOUR -> 60; Unit.DAY -> 1440; Unit.WEEK -> 10080; else -> 1 }
+
+    fun reminderMinutes(n: Int, u: Unit): Int = minutes(n, u).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     /** "2h", "90min", "30m" as one token. */
     fun compact(i: Int): Pair<Int, Unit>? {
         if (!free(i)) return null
         val m = Regex("^(\\d+)(h|hrs?|mins?|m|d|w)$").find(t[i].k) ?: return null
         val unit = p.units[m.groupValues[2]] ?: EN.units[m.groupValues[2]] ?: return null
-        return m.groupValues[1].toInt() to unit
+        return (m.groupValues[1].toIntOrNull() ?: return null) to unit
     }
 
     fun allDayAt(i: Int): Boolean {
@@ -349,9 +361,11 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         val e = phrase(i, p.every)
         if (e > 0) {
             var j = i + e
+            // Kept aside until the phrase reads: "every other page" must not leave INTERVAL=2 for a later "daily".
+            var iv = interval
             val oth = phrase(j, p.other)
-            if (oth > 0) { interval = 2; j += oth }
-            number(j)?.takeIf { it > 1 && free(j + 1) && p.units.containsKey(t[j + 1].k) }?.let { interval = it; j++ }
+            if (oth > 0) { iv = 2; j += oth }
+            number(j)?.takeIf { it > 1 && free(j + 1) && p.units.containsKey(t[j + 1].k) }?.let { iv = it; j++ }
             when {
                 phrase(j, p.weekdaysWord) > 0 -> { freq = Freq.WEEKLY; byDay = DayOfWeek.entries.take(5); j += phrase(j, p.weekdaysWord) }
                 phrase(j, p.weekend) > 0 -> { freq = Freq.WEEKLY; byDay = listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY); j += phrase(j, p.weekend) }
@@ -362,6 +376,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
                 }
                 else -> return false
             }
+            interval = iv
             mark(i, j - i, SpanKind.REPEAT)
             untilAt(j)
             return true
@@ -369,7 +384,8 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         // "on Mondays", "mondays": a plural weekday repeats.
         val on = phrase(i, p.on)
         val pl = i + on
-        if (free(pl) && t[pl].k.endsWith("s") && p.weekdays[t[pl].k] != null && p.weekdays[t[pl].k.removeSuffix("s")] != null) {
+        // A full name with an s ("mondays"), not "tues" or "thurs", whose stems are days too.
+        if (free(pl) && t[pl].k.endsWith("s") && t[pl].k.length > 6 && p.weekdays[t[pl].k] != null && p.weekdays[t[pl].k.removeSuffix("s")] != null) {
             val (d, l) = weekdays(pl) ?: return false
             freq = Freq.WEEKLY; byDay = d
             mark(i, on + l, SpanKind.REPEAT)
@@ -396,15 +412,22 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
 
     fun untilAt(i: Int) {
         val u = phrase(i, p.until)
-        if (u > 0) dateAt(i + u)?.let { d -> until = d.date; mark(i, u + d.len, SpanKind.REPEAT); return }
+        // The last end said wins: RecurrenceRule takes a COUNT or an UNTIL, never both.
+        if (u > 0) dateAt(i + u)?.let { d -> until = d.date; count = null; mark(i, u + d.len, SpanKind.REPEAT); return }
         // "for 6 weeks", "10 times"
         val f = phrase(i, p.forWord)
         val num = number(i + f)
-        if (num != null && free(i + f + 1)) {
+        // COUNT must be at least 1: "0 times" is no end.
+        if (num != null && num > 0 && free(i + f + 1)) {
             val tk = t[i + f + 1].k
-            if (tk in setOf("times", "mal", "veces", "fois")) { count = num; mark(i, f + 2, SpanKind.REPEAT); return }
+            if (tk in setOf("times", "mal", "veces", "fois")) { count = num; until = null; mark(i, f + 2, SpanKind.REPEAT); return }
             val unit = p.units[tk]
-            if (f > 0 && unit != null && freq != null && freqOf(unit) == freq) { count = num * (if (byDay.size > 1) byDay.size else 1); mark(i, f + 2, SpanKind.REPEAT) }
+            // "every year for 3 hours" is a length: an hour is no repeat unit, though freqOf reads it as YEARLY.
+            if (f > 0 && unit != null && unit != Unit.MINUTE && unit != Unit.HOUR && freq != null && freqOf(unit) == freq) {
+                count = (num.toLong() * (if (byDay.size > 1) byDay.size else 1)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                until = null
+                mark(i, f + 2, SpanKind.REPEAT)
+            }
         }
     }
 
@@ -464,7 +487,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         val f = phrase(i, p.forWord)
         val c = compact(i + f)
         if (c != null && c.second in setOf(Unit.MINUTE, Unit.HOUR)) {
-            duration = Duration.ofMinutes(minutes(c.first, c.second).toLong()); mark(i, f + 1, SpanKind.DURATION); return true
+            duration = Duration.ofMinutes(minutes(c.first, c.second)); mark(i, f + 1, SpanKind.DURATION); return true
         }
         if (f == 0) return false
         var j = i + f
@@ -484,7 +507,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         // "for an hour and a half"
         if (unit == Unit.HOUR && phrase(i + len, p.and) > 0 && phrase(i + len + 1, p.an) > 0 && phrase(i + len + 2, p.half) > 0) { mins += 30; len += 3 }
         if (unit == Unit.DAY) { endDate = null; allDay = true }
-        duration = Duration.ofMinutes(mins.toLong())
+        duration = Duration.ofMinutes(mins)
         mark(i, len, SpanKind.DURATION)
         return true
     }
@@ -497,7 +520,7 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         val num = c?.first ?: number(i + inn) ?: return false
         val unit = c?.second ?: if (free(i + inn + 1)) p.units[t[i + inn + 1].k] else null
         if (unit != Unit.MINUTE && unit != Unit.HOUR) return false
-        val at = now.plusMinutes(minutes(num, unit).toLong()).withSecond(0).withNano(0)
+        val at = now.plusMinutes(minutes(num, unit)).withSecond(0).withNano(0)
         date = at.toLocalDate(); time = at.toLocalTime()
         mark(i, inn + if (c != null) 1 else 2, SpanKind.TIME)
         return true
@@ -507,6 +530,8 @@ private class Run(val text: String, val t: List<Tok>, val p: Pack, val now: Loca
         val on = phrase(i, p.on)
         val d = dateAt(i + on) ?: return false
         if (date != null && endDate == null && on == 0) return false
+        // A new start leaves the old range behind: its end could be before the new start.
+        endDate = null
         date = d.date
         d.alt?.let { alternatives += it }
         if (d.evening) evening = true

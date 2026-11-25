@@ -1,5 +1,6 @@
 package com.wasimaster.wmsuite.calendar
 
+import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -29,6 +30,18 @@ object RecurrenceExpander {
     private const val MAX_EMPTY_PERIODS = 50_000
 
     /**
+     * The Gregorian calendar repeats every 400 years (146,097 days, exactly 20,871 weeks), so
+     * once a whole cycle of periods came up empty every later one will too. Without this an
+     * impossible YEARLY rule walked 50,000 years, a day at a time, on every redraw.
+     */
+    private fun emptyLimit(freq: Freq): Int = when (freq) {
+        Freq.YEARLY -> 400
+        Freq.MONTHLY -> 400 * 12
+        Freq.WEEKLY -> 146_097 / 7
+        else -> MAX_EMPTY_PERIODS
+    }
+
+    /**
      * Every occurrence of [rule] starting at [start], from [from] on when given. A rule
      * with no end gives an endless sequence; take what you need.
      */
@@ -40,13 +53,23 @@ object RecurrenceExpander {
             yield(start)
             emitted++
             if (rule.count != null && emitted >= rule.count) return@sequence
-            val periods = r.periods(if (rule.count == null) from else null)
+            val periods = r.periods(if (rule.count == null) from else null).iterator()
+            val limit = emptyLimit(rule.freq)
             var empty = 0
-            for (period in periods) {
+            while (true) {
+                // A big INTERVAL runs off the end of what java.time can hold; the rule ends there.
+                val period = try {
+                    if (!periods.hasNext()) break
+                    periods.next()
+                } catch (e: DateTimeException) {
+                    return@sequence
+                } catch (e: ArithmeticException) {
+                    return@sequence
+                }
                 if (period.after != null && beyond(period.after)) return@sequence
                 val list = period.candidates
                 if (list.isEmpty()) {
-                    if (++empty > MAX_EMPTY_PERIODS) return@sequence
+                    if (++empty > limit) return@sequence
                     continue
                 }
                 empty = 0
@@ -93,7 +116,8 @@ object RecurrenceExpander {
         val bySecond: List<Int>
 
         init {
-            val noDayParts = rule.byWeekNo.isEmpty() && rule.byYearDay.isEmpty() && rule.byMonthDay.isEmpty() && rule.byDay.isEmpty()
+            // BYWEEKNO is ignored outside YEARLY, so it must not turn the start-day defaults off either.
+            val noDayParts = byWeekNo.isEmpty() && rule.byYearDay.isEmpty() && rule.byMonthDay.isEmpty() && rule.byDay.isEmpty()
             var month = rule.byMonth
             var monthDay = rule.byMonthDay
             var day = rule.byDay
@@ -121,7 +145,7 @@ object RecurrenceExpander {
         }
 
         fun periods(from: LocalDateTime?): Sequence<Period> = when (freq) {
-            Freq.YEARLY -> generateSequence(skip(from)) { it + 1 }.map { k -> yearPeriod(start.year + k * interval) }
+            Freq.YEARLY -> generateSequence(skip(from)) { it + 1 }.map { k -> yearPeriod(Math.addExact(start.year, Math.multiplyExact(k, interval))) }
             Freq.MONTHLY -> generateSequence(skip(from)) { it + 1 }.map { k ->
                 val ym = YearMonth.from(start).plusMonths(k.toLong() * interval)
                 datePeriod(daysOf(ym.atDay(1), ym.lengthOfMonth()))
