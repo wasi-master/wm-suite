@@ -1,6 +1,6 @@
 package com.wasimaster.wmkeyboard.core.tools
 
-import kotlin.jvm.Synchronized
+import kotlin.concurrent.Volatile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
@@ -458,17 +458,19 @@ object AltCalendars {
     // Two slots, because a December grid straddles two sui: one for the cells
     // before that month's new moon and one for the rest. A single slot would
     // thrash and recompute the solar terms for every cell.
-    private var suiCacheA: Sui? = null
-    private var suiCacheB: Sui? = null
+    //
+    // The pair is one value read and written whole, so a reader on another thread sees either
+    // the old pair or the new, never half of each: no lock on any platform. Two threads that
+    // miss at once both work the sui out, and the later write wins, which costs only time.
+    @Volatile private var suiCache: Pair<Sui?, Sui?> = null to null
 
-    @Synchronized
     private fun suiFor(monthStart: Long): Sui {
-        suiCacheA?.let { if (monthStart >= it.month11 && monthStart < it.nextMonth11) return it }
-        suiCacheB?.let {
+        val (cacheA, cacheB) = suiCache
+        cacheA?.let { if (monthStart >= it.month11 && monthStart < it.nextMonth11) return it }
+        cacheB?.let {
             if (monthStart >= it.month11 && monthStart < it.nextMonth11) {
                 // Promote, so the pair holds the two most recently used.
-                suiCacheB = suiCacheA
-                suiCacheA = it
+                suiCache = it to cacheA
                 return it
             }
         }
@@ -504,8 +506,7 @@ object AltCalendars {
             startYear = CalendarSystems.jdnToGregorian(month1).year,
             nextMonth11 = nextMonth11,
         )
-        suiCacheB = suiCacheA
-        suiCacheA = sui
+        suiCache = sui to suiCache.first
         return sui
     }
 
