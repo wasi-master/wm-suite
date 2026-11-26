@@ -48,7 +48,8 @@ fun <T : Comparable<T>> T.isEqual(other: T): Boolean = compareTo(other) == 0
 
 // ---- Clocks ------------------------------------------------------------------------------
 
-fun Instant.Companion.now(): Instant = Clock.System.now()
+// No Instant.now(): kotlin.time.Instant has a member of that name, deprecated as an error, and a
+// member always wins over an extension. Use Clock.System.now().
 fun Instant.Companion.ofEpochMilli(ms: Long): Instant = fromEpochMilliseconds(ms)
 fun Instant.Companion.ofEpochSecond(s: Long): Instant = fromEpochSeconds(s)
 val Instant.Companion.EPOCH: Instant get() = fromEpochMilliseconds(0)
@@ -66,7 +67,7 @@ fun zoneOf(id: String): TimeZone = TimeZone.of(id)
 fun zoneOrNull(id: String?): TimeZone? = if (id.isNullOrBlank()) null else runCatching { TimeZone.of(id) }.getOrNull()
 
 /** A fixed offset as a zone: ZoneOffset.ofTotalSeconds. */
-fun fixedOffsetZone(totalSeconds: Int): TimeZone = kotlinx.datetime.UtcOffset(seconds = totalSeconds).asTimeZone()
+fun fixedOffsetZone(totalSeconds: Int): TimeZone = kotlinx.datetime.FixedOffsetTimeZone(kotlinx.datetime.UtcOffset(seconds = totalSeconds))
 
 // ---- Instant -----------------------------------------------------------------------------
 
