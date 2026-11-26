@@ -15,7 +15,10 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    // Strict for the phone alone. The browser target's Kotlin/JS plugin adds its own download
+    // repositories for Node.js, Yarn and Binaryen to the project, which strict mode refuses.
+    val wasm = "wasm" in (providers.gradleProperty("wm.kmp.targets").orNull ?: "jvm,wasm,native").split(',').map { it.trim() }
+    repositoriesMode.set(if (wasm) RepositoriesMode.PREFER_PROJECT else RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
         mavenCentral()
