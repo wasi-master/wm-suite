@@ -1,5 +1,7 @@
 package com.wasimaster.wmsuite.settings
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.app.AppOpsManager
 import android.content.Context
 import android.os.Build
@@ -1141,8 +1143,11 @@ public fun ToggleSetting(
                         enabled = enabled,
                         // The same switch the row that opened this screen was
                         // showing, when the caller says so.
-                        modifier = if (switchKey == null) Modifier
-                        else Modifier.wmSharedElement(switchKey),
+                        // The switch is its own stop for a screen reader, apart from the
+                        // row's words, so it carries the setting's name: alone it said
+                        // only "on" or "off".
+                        modifier = (if (switchKey == null) Modifier
+                        else Modifier.wmSharedElement(switchKey)).semantics { contentDescription = title },
                     )
                 }
             },
@@ -1191,7 +1196,7 @@ public fun ToggleNavRow(
                     Switch(
                         checked = checked,
                         onCheckedChange = onChange,
-                        modifier = Modifier.wmSharedElement(takeOffKey("switch", route)),
+                        modifier = Modifier.wmSharedElement(takeOffKey("switch", route)).semantics { contentDescription = name },
                     )
                     Spacer(Modifier.width(4.dp))
                     Icon(
